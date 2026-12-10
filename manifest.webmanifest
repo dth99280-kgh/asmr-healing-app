@@ -1,0 +1,21 @@
+{
+  "name": "몽글꾹 — 손끝으로 듣는 ASMR 힐링 토이",
+  "short_name": "몽글꾹",
+  "description": "말랑이부터 슬라임·팝잇·비누·뽁뽁이·모래·젤리까지 9종을 손끝으로 만지며 듣는 ASMR 힐링 토이. 설치 없이 오프라인으로도 즐겨요.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "id": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#fdf4f1",
+  "theme_color": "#fdf4f1",
+  "categories": ["lifestyle", "health", "entertainment"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

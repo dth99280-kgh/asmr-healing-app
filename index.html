@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>몽글꾹 — 손끝으로 듣는 ASMR 힐링 토이</title>
+<meta name="description" content="말랑이부터 슬라임·팝잇·비누·뽁뽁이·모래·젤리까지 9종을 손끝으로 만지며 듣는 ASMR 힐링 토이. 설치 없이, 오프라인으로도 즐겨요.">
+<meta name="theme-color" content="#fdf4f1">
+<meta name="color-scheme" content="light">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="몽글꾹">
+<link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+
+<div id="app">
+
+  <main id="screens">
+
+    <!-- ───────── 1. 홈 ───────── -->
+    <section class="screen is-active" id="screen-home" aria-label="홈 화면">
+      <header class="screen-head home-head">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <div class="brand-text">
+            <h1 class="brand-name">몽글꾹</h1>
+            <p class="brand-sub">손끝으로 듣는 힐링</p>
+          </div>
+        </div>
+        <button class="icon-btn" id="home-settings" aria-label="설정 열기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h4M12 17h8"/><circle cx="15" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>
+        </button>
+      </header>
+      <div class="scroll-body" id="home-body"></div>
+    </section>
+
+    <!-- ───────── 2. 장난감 선택 ───────── -->
+    <section class="screen" id="screen-select" aria-label="장난감 선택 화면">
+      <header class="screen-head">
+        <div>
+          <p class="eyebrow">TOY BOX</p>
+          <h1 class="screen-title">오늘은 뭘 만질까요?</h1>
+        </div>
+        <button class="icon-btn ghost" id="select-fav" aria-label="즐겨찾기 보기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.2A4.1 4.1 0 0 1 12 7.6 4.1 4.1 0 0 1 19 10.8C19 15.6 12 20 12 20Z"/></svg>
+        </button>
+      </header>
+      <div class="scroll-body" id="select-body"></div>
+    </section>
+
+    <!-- ───────── 4. 컬렉션(도감) ───────── -->
+    <section class="screen" id="screen-collection" aria-label="장난감 컬렉션 화면">
+      <header class="screen-head">
+        <div>
+          <p class="eyebrow">MY COLLECTION</p>
+          <h1 class="screen-title">손끝 도감</h1>
+        </div>
+        <button class="icon-btn ghost" id="collection-fav" aria-label="즐겨찾기 보기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.2A4.1 4.1 0 0 1 12 7.6 4.1 4.1 0 0 1 19 10.8C19 15.6 12 20 12 20Z"/></svg>
+        </button>
+      </header>
+      <div class="scroll-body" id="collection-body"></div>
+    </section>
+
+    <!-- ───────── 5. 즐겨찾기 ───────── -->
+    <section class="screen" id="screen-favorites" aria-label="즐겨찾기 화면">
+      <header class="screen-head">
+        <button class="icon-btn ghost back-btn" id="favorites-back" aria-label="뒤로가기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
+        </button>
+        <div>
+          <p class="eyebrow">FAVORITES</p>
+          <h1 class="screen-title">즐겨찾기</h1>
+        </div>
+        <span class="head-spacer"></span>
+      </header>
+      <div class="scroll-body" id="favorites-body"></div>
+    </section>
+
+    <!-- ───────── 6. 효과음·진동 설정 ───────── -->
+    <section class="screen" id="screen-settings" aria-label="효과음 및 진동 설정 화면">
+      <header class="screen-head">
+        <div>
+          <p class="eyebrow">SETTINGS</p>
+          <h1 class="screen-title">소리와 진동</h1>
+        </div>
+      </header>
+      <div class="scroll-body" id="settings-body"></div>
+    </section>
+
+  </main>
+
+  <!-- ───────── 하단 탭 ───────── -->
+  <nav class="tabbar" id="tabbar" aria-label="주요 메뉴">
+    <button class="tab is-active" data-tab="home" aria-label="홈">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.6 12 4l8 6.6V20a1 1 0 0 1-1 1h-4.6v-6.2H9.6V21H5a1 1 0 0 1-1-1z"/></svg>
+      <span>홈</span>
+    </button>
+    <button class="tab" data-tab="select" aria-label="장난감">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2c.7 3.9 2.7 5.9 6.6 6.6-3.9.7-5.9 2.7-6.6 6.6-.7-3.9-2.7-5.9-6.6-6.6 3.9-.7 5.9-2.7 6.6-6.6Z"/><path d="M18.4 16.2c.3 1.6 1.2 2.5 2.8 2.8-1.6.3-2.5 1.2-2.8 2.8-.3-1.6-1.2-2.5-2.8-2.8 1.6-.3 2.5-1.2 2.8-2.8Z"/></svg>
+      <span>장난감</span>
+    </button>
+    <button class="tab" data-tab="collection" aria-label="도감">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.6A2.6 2.6 0 0 1 6.6 3H20v14.4H6.6A2.6 2.6 0 0 0 4 20z"/><path d="M8 7.6h8M8 11.2h5"/></svg>
+      <span>도감</span>
+    </button>
+    <button class="tab" data-tab="settings" aria-label="설정">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h6M16 8h3M5 16h3M13 16h6"/><circle cx="13.5" cy="8" r="2.3"/><circle cx="10.5" cy="16" r="2.3"/></svg>
+      <span>설정</span>
+    </button>
+    <span class="tab-glider" id="tab-glider" aria-hidden="true"></span>
+  </nav>
+
+  <!-- ───────── 3. 장난감 플레이 ───────── -->
+  <div class="play" id="play" aria-hidden="true" role="dialog" aria-label="장난감 플레이">
+    <div class="play-glow" id="play-glow" aria-hidden="true"></div>
+    <header class="play-top">
+      <button class="icon-btn on-play" id="play-back" aria-label="뒤로가기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
+      </button>
+      <div class="play-title">
+        <span class="play-name" id="play-name">말랑이</span>
+        <span class="play-tag" id="play-tag">쫀득 말랑</span>
+      </div>
+      <div class="play-actions">
+        <button class="icon-btn on-play" id="play-fav" aria-label="즐겨찾기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.2A4.1 4.1 0 0 1 12 7.6 4.1 4.1 0 0 1 19 10.8C19 15.6 12 20 12 20Z"/></svg>
+        </button>
+        <button class="icon-btn on-play" id="play-reset" aria-label="리셋">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.3 9.2A8 8 0 1 0 20 14"/><path d="M20 4.4v5h-5"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="stage" id="stage">
+      <canvas id="play-canvas" aria-label="장난감 조작 화면"></canvas>
+      <div class="hint" id="play-hint"></div>
+      <div class="play-flash" id="play-flash" aria-hidden="true"></div>
+    </div>
+
+    <div class="play-bottom" id="play-bottom"></div>
+  </div>
+
+  <div class="toast-wrap" id="toast-wrap" aria-live="polite"></div>
+
+  <div class="modal-back" id="modal-back" hidden>
+    <div class="modal" role="alertdialog" aria-labelledby="modal-title" aria-describedby="modal-desc">
+      <h2 id="modal-title">정말 초기화할까요?</h2>
+      <p id="modal-desc">누적 터치 수, 즐겨찾기, 설정이 모두 지워져요.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="modal-cancel">취소</button>
+        <button class="btn danger" id="modal-ok">초기화</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
