@@ -77,6 +77,9 @@ export class Sand {
     this.cutThrough = 0;      // 이번 세션 최대 관통 비율 (0~1)
     this.splitCount = 1;      // 바닥까지 닿은 골로 나뉜 조각 수
     this.strokeCols = new Set();
+    this.strokeMask = new Float32Array(COLS);
+    this.strokeDist = 0;
+    this.strokeT0 = 0;
     this.slumpT = 0;          // 관통 직후 벽이 사르르 무너지는 시간
     this.pourT = 0;           // 쏟아지는 모래 연출 시간
     this.cutCols = 0;         // 바닥까지 닿은 열 수
@@ -137,6 +140,8 @@ export class Sand {
     this.slumpT = 0;
     this.pourT = 0;
     this.strokeCols.clear();
+    this.strokeMask.fill(0);
+    this.strokeDist = 0;
   }
 
   _grainPattern() {
@@ -168,7 +173,10 @@ export class Sand {
     if (x < b.x0 - 10 || x > b.x1 + 10 || y < b.top - 10 || y > b.floorY + 10) return false;
     this.pts.set(id, { x: clamp(x, b.x0, b.x1), y: clamp(y, b.top, b.floorY - 4) });
     this.strokeCols.clear();
-    this.strokeH0 = Float32Array.from(this.finalHeights || this.heights);
+    this.strokeMask.fill(0);
+    this.strokeDist = 0;
+    this.strokeT0 = this.t;
+    this.strokeH0 = Float32Array.from(this.heights);
     this._carve(x, y, 0.5);
     this.moves++;
     if (!this.idle) { this.audio?.sandCarve(); this.haptic?.('carve'); }
@@ -183,6 +191,7 @@ export class Sand {
     const ny = clamp(y, b.top, b.floorY - 4);
     const dist = Math.hypot(nx - p.x, ny - p.y);
     if (dist < 1.5) return true;
+    this.strokeDist += dist;
     // v1.3.6 — 손가락이 빠르게 지나가도 칼자국이 끊기지 않도록 4px 단위로 나눠 긋는다
     const steps = Math.min(96, Math.max(1, Math.ceil(dist / 4)));
     for (let s = 1; s <= steps; s++) {
@@ -207,36 +216,47 @@ export class Sand {
   cancelAll() { this.pts.clear(); }
 
   /** v1.3.6 — 손가락 아래에 좁은 V 단면의 골을 바닥까지 판다.
-      파낸 모래를 옆에 쌓지 않으므로 한 번 그으면 모래가 두 조각으로 갈라진다. */
+      이번 stroke가 지나간 열의 단면(mask)을 기억하고, 힘이 실릴수록 그 단면 전체를
+      같은 깊이로 내린다. 그래서 가로로 그어도 세로로 그어도 폭이 일정한 칼자국이 난다. */
   _carve(x, y, strength = 1) {
     const b = this.bed;
     if (!b) return;
     const ci = clamp(Math.round(((x - b.x0) / b.w) * (COLS - 1)), 0, COLS - 1);
-    // 공중 가드 기준은 '이 번 stroke가 시작될 때의 표면'이다.
+    // 공중 가드 기준은 '이번 stroke가 시작될 때의 표면'이다.
     // 골이 깊어져 표면이 내려가도 손가락이 계속 자를 수 있어야 관통한다.
-    const base = this.strokeH0 || this.heights;
-    const surf = b.floorY - base[ci];
+    const s0 = this.strokeH0 || this.heights;
+    const surf = b.floorY - s0[ci];
     if (y < surf - 30) return;
 
-    // 손가락이 표면 아래로 들어간 만큼 더 깊게
-    const under = clamp((y - surf) / (b.h * 0.16), 0, 1);
-    const depth = b.h * (0.34 + 0.22 * under) * strength;
     // 단면 폭은 예전 reach(COLS*0.045)의 40~60% — 좁은 V
     const W = Math.max(2, Math.round(COLS * 0.026));
-
-    let moved = 0;
-    let bottomed = 0;
     for (let k = -W; k <= W; k++) {
       const i = ci + k;
       if (i < 0 || i >= COLS) continue;
       const f = 1 - Math.abs(k) / (W + 0.5);   // 가운데 1 → 벽 0, 날카로운 V
-      if (f <= 0) continue;
-      const before = this.heights[i];
-      const next = Math.max(0, before - depth * f);
-      this.heights[i] = next;
-      moved += before - next;
-      this.strokeCols.add(i);
-      if (next <= b.h * 0.01) bottomed++;
+      if (f > this.strokeMask[i]) this.strokeMask[i] = f;
+    }
+
+    // 힘 — 손가락이 더 들어가거나 더 멀리 그을수록 세진다
+    const pen = clamp((y - surf) / (b.h * 0.5), 0, 1);
+    const reach = Math.min(1, this.strokeDist / 90);
+    const power = clamp((0.30 + 0.70 * reach + 0.45 * pen) * strength, 0, 1);
+
+    let moved = 0;
+    let bottomed = 0;
+    for (let i = 0; i < COLS; i++) {
+      const m = this.strokeMask[i];
+      if (m <= 0) continue;
+      let target = Math.max(0, s0[i] * (1 - power * m));
+      // 칼이 충분히 지나간 중심선은 바닥까지 — 밑면이 들쭉날쭉하지 않게
+      if (power > 0.75 && m >= 0.55) target = 0;
+      else if (target < b.h * 0.04) target = 0;
+      if (target < this.heights[i]) {
+        moved += this.heights[i] - target;
+        this.heights[i] = target;
+        this.strokeCols.add(i);
+        if (target <= b.h * 0.01) bottomed++;
+      }
     }
 
     this.digTotal += moved;
@@ -265,12 +285,12 @@ export class Sand {
           else this.audio?.sandCarve();
           this.haptic?.('cut');
         }
-        emit(this, 'cut', { x, y, power: clamp(0.5 + under * 0.5, 0, 1) });
+        emit(this, 'cut', { x, y, power: clamp(0.5 + pen * 0.5, 0, 1) });
       }
-    } else {
+    } else if (moved > 0) {
       if (this.t - (this.lastDigWord || 0) > 0.13) {
         this.lastDigWord = this.t;
-        emit(this, 'dig', { x, y, power: clamp(0.45 + under * 0.5, 0, 1) });
+        emit(this, 'dig', { x, y, power: clamp(0.45 + pen * 0.5, 0, 1) });
       }
       const n = 2 + Math.floor(Math.random() * 2);
       for (let k = 0; k < n; k++) {
@@ -324,8 +344,10 @@ export class Sand {
         const d = this.heights[i] - this.heights[i + 1];
         const wall = nearVoid(i) || nearVoid(i + 1);
         const allow = wall ? hold : slope;
-        if (Math.abs(d) > allow) {
-          const tr = (Math.abs(d) - allow) * (wall ? 0.014 : 0.24);
+        if (!wall && Math.abs(d) > allow) {
+          // 골 옆 벽은 안식각으로 흘리지 않는다 — 틈이 메워지면 두 조각이 다시 붙는다.
+          // 벽의 사르르 무너짐은 아래 _slump 가 윗부분만 조금씩 깎아 만든다.
+          const tr = (Math.abs(d) - allow) * 0.24;
           if (d > 0) { this.heights[i] -= tr; this.heights[i + 1] += tr; }
           else { this.heights[i] += tr; this.heights[i + 1] -= tr; }
         }
