@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.1.0';
+const VERSION = 'v1.2.0';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -70,15 +70,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 정적 자산: 캐시 우선 + 백그라운드 갱신
+  // 정적 자산: 네트워크 우선 → 오프라인이면 캐시
   event.respondWith((async () => {
-    const hit = await caches.match(req);
-    if (hit) {
-      fetch(req).then((res) => {
-        if (res && res.ok) caches.open(CACHE).then((c) => c.put(req, res)).catch(() => {});
-      }).catch(() => {});
-      return hit;
-    }
     try {
       const res = await fetch(req);
       if (res && res.ok) {
@@ -87,6 +80,8 @@ self.addEventListener('fetch', (event) => {
       }
       return res;
     } catch (e) {
+      const hit = await caches.match(req);
+      if (hit) return hit;
       return new Response('', { status: 504, statusText: 'offline' });
     }
   })());

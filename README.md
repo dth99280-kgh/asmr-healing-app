@@ -3,7 +3,7 @@
 > 손끝으로 듣는 힐링 — 말랑이·왁뿌볼·키캡부터 슬라임·팝잇·비누·뽁뽁이·모래·젤리까지, 9종.
 > 설치 없이 브라우저에서, 한 번 열면 오프라인에서도.
 
-**v1.1.0 · 9종 완성** · 순수 HTML5 / CSS3 / Vanilla JS(ES Modules) · Canvas 2D · Web Audio API · Vibration API · Service Worker
+**v1.2.0 · 9종 완성** · 순수 HTML5 / CSS3 / Vanilla JS(ES Modules) · Canvas 2D · Web Audio API · Vibration API · Service Worker
 외부 CDN·폰트·이미지·유료 API **0개**. 모든 사운드는 Web Audio로 실시간 합성하고, 모든 그래픽은 Canvas/CSS로 그립니다.
 
 ---
@@ -28,7 +28,7 @@ python3 -m http.server 8080
 asmr-healing-app/
 ├─ index.html                 앱 셸 (6개 화면 + 하단 탭 + 플레이 오버레이 + 토스트/모달)
 ├─ manifest.webmanifest       PWA 매니페스트 (standalone, portrait, 아이콘 192/512/maskable)
-├─ sw.js                      서비스 워커 (앱 셸 프리캐시 23개 + 오프라인 폴백, v1.1.0)
+├─ sw.js                      서비스 워커 (앱 셸 프리캐시 23개 + 오프라인 폴백, v1.2.0)
 ├─ css/style.css              파스텔 디자인 시스템 · 2.5D 카드 · 트랜지션 · 반응형 · 토이 아트 9종
 ├─ js/
 │  ├─ app.js                  라우터 · 플레이 루프(rAF) · 포인터/멀티터치 · 테마 패널 · PWA 등록
@@ -235,7 +235,7 @@ python3 tests/test_app.py
 
 - `asmr-healing-app/` 폴더를 **정적 호스팅 루트에 그대로 올리면** 동작합니다(빌드·설치 단계 없음).
 - 상대 경로(`./`)만 사용하므로 GitHub Pages의 하위 경로(`/repo-name/`)에서도 그대로 동작합니다.
-- 서비스 워커 `VERSION = 'v1.1.0'`, `ASSETS` 23개(신규 토이 6개 포함) 갱신 완료. 이전 버전 캐시는 활성화 시 자동 삭제됩니다.
+- 서비스 워커 `VERSION = 'v1.2.0'`, `ASSETS` 23개(신규 토이 6개 포함) 갱신 완료. 이전 버전 캐시는 활성화 시 자동 삭제됩니다.
 - 배포 후에는 HTTPS에서만 서비스 워커/설치가 동작합니다(GitHub Pages는 자동 HTTPS).
 - 이번 작업에서는 **배포를 수행하지 않았습니다**(계획서 지시). 배포는 완성 후 사용자와 함께 진행합니다.
 

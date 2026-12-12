@@ -40,6 +40,100 @@ function haptic(kind) {
   try { navigator.vibrate(v); } catch (e) { /* noop */ }
 }
 
+/* ── 입력 바인딩 (터치 우선 · 포인터 폴백) ───────────── */
+const TOUCH_MODE = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
+function bindToyInput(el, getToy, { onHit = null } = {}) {
+  if (!el || el.dataset.inputBound) return;
+  el.dataset.inputBound = '1';
+  el.style.touchAction = 'none';
+  const active = new Set();
+  let boundToy = null;
+
+  const toyNow = () => {
+    const toy = getToy();
+    if (toy !== boundToy) { active.clear(); boundToy = toy || null; }
+    return toy;
+  };
+  const pos = (t) => {
+    const r = el.getBoundingClientRect();
+    return { x: t.clientX - r.left, y: t.clientY - r.top };
+  };
+
+  if (TOUCH_MODE) {
+    el.addEventListener('touchstart', (e) => {
+      const toy = toyNow();
+      if (!toy) return;
+      e.preventDefault();
+      audio.unlock();
+      for (const t of e.changedTouches) {
+        const p = pos(t);
+        if (toy.pointerDown(t.identifier, p.x, p.y)) {
+          active.add(t.identifier);
+          if (onHit) onHit();
+        }
+      }
+    }, { passive: false });
+
+    el.addEventListener('touchmove', (e) => {
+      const toy = toyNow();
+      if (!toy) return;
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (!active.has(t.identifier)) continue;
+        const p = pos(t);
+        toy.pointerMove(t.identifier, p.x, p.y);
+      }
+    }, { passive: false });
+
+    const end = (e) => {
+      const toy = getToy();
+      if (!toy) { active.clear(); return; }
+      for (const t of e.changedTouches) {
+        if (!active.has(t.identifier)) continue;
+        active.delete(t.identifier);
+        toy.pointerUp(t.identifier);
+      }
+    };
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  el.addEventListener('pointerdown', (e) => {
+    if (TOUCH_MODE && e.pointerType === 'touch') return;
+    const toy = toyNow();
+    if (!toy) return;
+    e.preventDefault();
+    audio.unlock();
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    const p = pos(e);
+    if (toy.pointerDown(e.pointerId, p.x, p.y)) {
+      active.add(e.pointerId);
+      if (onHit) onHit();
+    }
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (TOUCH_MODE && e.pointerType === 'touch') return;
+    const toy = toyNow();
+    if (!toy || !active.has(e.pointerId)) return;
+    e.preventDefault();
+    const p = pos(e);
+    toy.pointerMove(e.pointerId, p.x, p.y);
+  });
+  const end = (e) => {
+    if (TOUCH_MODE && e.pointerType === 'touch') return;
+    const toy = getToy();
+    if (!toy || !active.has(e.pointerId)) return;
+    active.delete(e.pointerId);
+    toy.pointerUp(e.pointerId);
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') end(e); });
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
 /* ── DOM ──────────────────────────────────────────────── */
 const $ = (sel) => document.querySelector(sel);
 const screensEl = {
@@ -81,7 +175,7 @@ let canvasW = 0;
 let canvasH = 0;
 let hintTimer = 0;
 let navReturn = 'select';
-let pointersDown = new Set();
+
 
 /* ── 오디오 설정 반영 ─────────────────────────────────── */
 function syncAudio() {
@@ -158,26 +252,7 @@ function mountHero() {
   hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   heroToy.resize(w, h);
 
-  if (!c.dataset.bound) {
-    c.dataset.bound = '1';
-    c.style.touchAction = 'none';
-    c.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      audio.unlock();
-      c.setPointerCapture?.(e.pointerId);
-      const r = c.getBoundingClientRect();
-      heroToy.pointerDown(e.pointerId, e.clientX - r.left, e.clientY - r.top);
-      manageLoop();
-    });
-    c.addEventListener('pointermove', (e) => {
-      const r = c.getBoundingClientRect();
-      heroToy.pointerMove(e.pointerId, e.clientX - r.left, e.clientY - r.top);
-    });
-    const up = (e) => heroToy.pointerUp(e.pointerId);
-    c.addEventListener('pointerup', up);
-    c.addEventListener('pointercancel', up);
-    c.addEventListener('pointerleave', up);
-  }
+  bindToyInput(c, () => heroToy, { onHit: () => manageLoop() });
   manageLoop();
 }
 
@@ -242,7 +317,6 @@ function closePlay({ fromHistory = false } = {}) {
   playOpen = false;
   playEl.classList.remove('is-open');
   playEl.setAttribute('aria-hidden', 'true');
-  pointersDown.clear();
   if (playToy) { playToy.cancelAll?.(); playToy = null; }
   playId = null;
   stopLoop();
@@ -281,44 +355,12 @@ const ro = new ResizeObserver(() => {
 ro.observe(stageEl);
 
 /* ── 입력 ─────────────────────────────────────────────── */
-function localPos(e) {
-  const r = canvas.getBoundingClientRect();
-  return { x: e.clientX - r.left, y: e.clientY - r.top };
-}
-
-canvas.addEventListener('pointerdown', (e) => {
-  if (!playOpen || !playToy) return;
-  e.preventDefault();
-  audio.unlock();
-  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
-  const p = localPos(e);
-  const hit = playToy.pointerDown(e.pointerId, p.x, p.y);
-  if (hit) {
-    pointersDown.add(e.pointerId);
-    store.touch(playId);
+bindToyInput(canvas, () => (playOpen ? playToy : null), {
+  onHit: () => {
+    if (playId) store.touch(playId);
     hintEl.classList.add('gone');
-  }
+  },
 });
-
-canvas.addEventListener('pointermove', (e) => {
-  if (!playOpen || !playToy) return;
-  if (!pointersDown.has(e.pointerId)) return;
-  e.preventDefault();
-  const p = localPos(e);
-  playToy.pointerMove(e.pointerId, p.x, p.y);
-});
-
-function endPointer(e) {
-  if (!playOpen || !playToy) return;
-  if (!pointersDown.has(e.pointerId)) return;
-  pointersDown.delete(e.pointerId);
-  playToy.pointerUp(e.pointerId);
-  try { canvas.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
-}
-canvas.addEventListener('pointerup', endPointer);
-canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') endPointer(e); });
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 /* ── 루프 ─────────────────────────────────────────────── */
 function activeToy() {
@@ -656,7 +698,7 @@ function boot() {
 
   window.__ASMR = {
     ready: true,
-    version: '1.1.0',
+    version: '1.2.0',
     screen: () => current,
     toy: () => (playOpen ? playToy && playToy.type : null),
     toyDebug: () => (playToy ? playToy.debug() : null),
