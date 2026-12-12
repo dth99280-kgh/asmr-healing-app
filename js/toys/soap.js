@@ -335,8 +335,8 @@ export class Soap {
       const wall = b.wall * (0.4 + shrink * 0.6);
 
       // 바닥 그림자 — 넓게 퍼지는 접지 + 덩어리 바로 아래
-      softShadow(ctx, b.cx, y + bh + wall + 16, bw * 0.46, 19, 0.16);
-      softShadow(ctx, b.cx, y + bh + wall + 5, bw * 0.38, 10, 0.13);
+      softShadow(ctx, b.cx, y + bh + wall + 16, bw * 0.46, 19, 0.19);
+      softShadow(ctx, b.cx, y + bh + wall + 5, bw * 0.38, 10, 0.16);
 
       // 덩어리 (정적 텍스처를 남은 크기로 늘려 그린다)
       if (this.barLayer) {
@@ -526,9 +526,9 @@ export class Soap {
     ctx.fillRect(0, 0, W, bh);
 
     // 오른쪽 아래 그늘 — 덩어리의 둥근 면
-    const gs = ctx.createLinearGradient(0, bh * 0.35, 0, bh);
+    const gs = ctx.createLinearGradient(0, bh * 0.32, 0, bh);
     gs.addColorStop(0, rgba(T.deep, 0));
-    gs.addColorStop(1, rgba(T.deep, 0.20 * P.form));
+    gs.addColorStop(1, rgba(T.deep, 0.27 * P.form));
     ctx.fillStyle = gs;
     ctx.fillRect(0, bh * 0.35, W, bh * 0.65);
 
@@ -569,10 +569,14 @@ export class Soap {
     ctx.fillText('몽글꾹', W / 2, bh * 0.60 + fs * 0.04);
     ctx.restore();
 
-    // 테두리
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 1.5;
+    // 테두리 — 흰 비누에서도 윤곽이 보이게 바깥은 살짝 가라앉은 선, 안쪽은 밝은 선
+    ctx.strokeStyle = rgba(T.deep, 0.16);
+    ctx.lineWidth = 1.6;
     roundRect(ctx, 0.8, 0.8, W - 1.6, bh - 1.6, rad);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+    ctx.lineWidth = 1.0;
+    roundRect(ctx, 2.4, 2.4, W - 4.8, bh - 4.8, Math.max(2, rad - 1.4));
     ctx.stroke();
   }
 
