@@ -559,12 +559,15 @@ bindToyInput(canvas, () => (playOpen ? playToy : null), {
 
 /* ── 스테이지 좌우 스와이프 — 이전/다음 토이 ───────────────
    기존 bindToyInput 의 터치 처리는 건드리지 않고, 바깥(.stage)에서
-   손 떼는 순간의 이동량만 보고 판단한다. 60px 이상 가로 이동 +
-   수평 우세 + 손 떼는 순간까지 손가락이 움직이고 있었을 때만 전환해
-   비누 밀기·모래 파기처럼 천천히 멈추는 가로 드래그와 섞이지 않게 한다. */
+   손 떼는 순간의 이동량만 보고 판단한다.
+   조건: 스테이지 좌/우 가장자리 48px 안에서 시작(가운데는 토이 조작용) ·
+   60px 이상 가로 이동 · 수평 우세 · 손을 떼는 순간까지 움직이는 플릭.
+   가운데에서 시작하는 비누 밀기·모래 파기처럼 가로로 오래 끄는 동작이나
+   키캡 글라이드는 토이 진행을 잃지 않도록 전환으로 잡지 않는다. */
 const SWIPE_MIN_X = 60;
 const SWIPE_MAX_MS = 900;
 const SWIPE_STILL_MS = 140;
+const SWIPE_EDGE = 48;
 const SWIPE_RATIO = 1.6;
 let swipeStart = null;
 let swipeDbg = null;          // 마지막 스와이프 판정 (검증용)
@@ -572,7 +575,9 @@ let swipeDbg = null;          // 마지막 스와이프 판정 (검증용)
 stageEl.addEventListener('touchstart', (e) => {
   if (!playOpen || e.touches.length !== 1) { swipeStart = null; return; }
   const t = e.touches[0];
-  swipeStart = { x: t.clientX, y: t.clientY, t0: performance.now(), lastT: 0 };
+  const r = stageEl.getBoundingClientRect();
+  const edge = t.clientX <= r.left + SWIPE_EDGE || t.clientX >= r.right - SWIPE_EDGE;
+  swipeStart = { x: t.clientX, y: t.clientY, t0: performance.now(), lastT: 0, edge };
 }, { passive: true });
 
 stageEl.addEventListener('touchmove', (e) => {
@@ -596,8 +601,9 @@ stageEl.addEventListener('touchend', (e) => {
   const dur = now - s.t0;
   const still = s.lastT ? now - s.lastT : Infinity;              // 마지막 이동 후 멈춘 시간
   const flat = Math.abs(dx) >= SWIPE_MIN_X && Math.abs(dx) > Math.abs(dy) * SWIPE_RATIO;
-  const flick = flat && dur <= SWIPE_MAX_MS && still <= SWIPE_STILL_MS;
-  swipeDbg = { dx: Math.round(dx), dy: Math.round(dy), ms: Math.round(dur), still: Math.round(still), flat, flick };
+  const flick = flat && s.edge && dur <= SWIPE_MAX_MS && still <= SWIPE_STILL_MS;
+  swipeDbg = { dx: Math.round(dx), dy: Math.round(dy), ms: Math.round(dur),
+               still: Math.round(still), edge: !!s.edge, flat, flick };
   if (!flick) return;
   stepToy(dx < 0 ? 1 : -1);
 }, { passive: true });
