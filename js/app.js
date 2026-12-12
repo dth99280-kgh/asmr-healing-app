@@ -2,6 +2,8 @@
 
 import { store } from './store.js';
 import { audio } from './audio.js';
+import { ART } from './draw.js';
+import { drawStage, stageInfo } from './stage.js';
 import { TOYS, toyById, createToy } from './toys/index.js';
 import { SWITCHES } from './toys/keycap.js';
 import * as screens from './screens.js';
@@ -171,6 +173,7 @@ let rafId = 0;
 let lastT = 0;
 let fps = 0;
 let fpsBuf = [];
+let drawMs = 0;
 let canvasW = 0;
 let canvasH = 0;
 let hintTimer = 0;
@@ -392,9 +395,13 @@ function tick(t) {
   lastT = t;
 
   if (playOpen && playToy) {
+    const d0 = performance.now();
     ctx2d.clearRect(0, 0, canvasW, canvasH);
+    drawStage(ctx2d, canvasW, canvasH, { variant: ART.variant });
     playToy.update(dt);
     playToy.draw(ctx2d);
+    const dm = performance.now() - d0;
+    drawMs = drawMs ? drawMs * 0.9 + dm * 0.1 : dm;
     fpsBuf.push(dt);
     if (fpsBuf.length > 60) fpsBuf.shift();
     const sum = fpsBuf.reduce((a, b) => a + b, 0);
@@ -405,9 +412,13 @@ function tick(t) {
       const hctx = c.getContext('2d');
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = c.width / dpr, h = c.height / dpr;
+      const d0 = performance.now();
       hctx.clearRect(0, 0, w, h);
+      drawStage(hctx, w, h, { variant: ART.variant });
       heroToy.update(dt);
       heroToy.draw(hctx);
+      const dm = performance.now() - d0;
+      drawMs = drawMs ? drawMs * 0.9 + dm * 0.1 : dm;
     }
   }
 }
@@ -669,6 +680,11 @@ window.addEventListener('appinstalled', () => { deferredPrompt = null; paintInst
 
 /* ── 시작 ─────────────────────────────────────────────── */
 function boot() {
+  // URL ?art=A|B|C 로 시안을 고정할 수 있다 (기본 B — 2026-12 사용자가 고른 "쫀득 3D")
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.get('art')) ART.set(q.get('art'));
+  } catch (e) { /* noop */ }
   syncAudio();
   go('home', { force: true });
   paintTabs();
@@ -698,11 +714,30 @@ function boot() {
 
   window.__ASMR = {
     ready: true,
-    version: '1.2.0',
+    version: '1.3.0',
+    // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
+    artVariant: (v) => {
+      const now = v === undefined || v === null ? ART.get() : ART.set(v);
+      manageLoop();
+      const c = document.getElementById('hero-canvas');
+      if (!playOpen && current === 'home' && c) mountHero();
+      return now;
+    },
+    artPerf: () => {
+      const toy = playOpen ? playToy : heroToy;
+      return toy && toy.artPerf ? toy.artPerf() : null;
+    },
     screen: () => current,
     toy: () => (playOpen ? playToy && playToy.type : null),
     toyDebug: () => (playToy ? playToy.debug() : null),
     fps: () => Math.round(fps * 10) / 10,
+    perf: () => ({
+      fps: Math.round(fps * 10) / 10,
+      drawMs: Math.round(drawMs * 100) / 100,
+      variant: ART.get(),
+      canvas: [Math.round(canvasW), Math.round(canvasH)],
+    }),
+    stageInfo: () => stageInfo(),
     audioState: () => (audio.ctx ? audio.ctx.state : 'none'),
     audioGain: () => (audio.master ? Math.round(audio.master.gain.value * 100) / 100 : null),
     audioUnlocked: () => audio.unlocked,

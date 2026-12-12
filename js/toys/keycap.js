@@ -1,6 +1,18 @@
 /* keycap.js — 키캡: 2.5D 아티산 키캡 패드 + 스위치별 타건음 */
 
-import { roundRect, softShadow, rgba, shade, clamp } from '../draw.js';
+import {
+  roundRect, softShadow, rgba, shade, clamp,
+  createLayer, resizeLayer, ART,
+} from '../draw.js';
+
+const TAU = Math.PI * 2;
+
+/* 플라스틱 키캡 재질 — 시안별 연출 강도 */
+const KEY_STYLE = {
+  A: { spec: 0.55, topRefl: 0.55, step: 0.55, side: 0.75, contact: 0.55, plate: 0.6, pressShade: 0.8 },
+  B: { spec: 1.00, topRefl: 1.00, step: 1.00, side: 1.00, contact: 1.00, plate: 1.0, pressShade: 1.0 },
+  C: { spec: 1.12, topRefl: 1.05, step: 1.05, side: 1.05, contact: 1.05, plate: 1.0, pressShade: 1.0 },
+};
 
 export const SWITCHES = [
   { id: 'blue', name: '청축', desc: '찰칵', color: '#8fc7ff' },
@@ -34,6 +46,14 @@ export class Keycap {
     this.rad = 12;
     this.pressCount = 0;
     this.wobble = 0;
+
+    /* 정적 아트 레이어 캐시 */
+    this._artKey = '';
+    this.capLayers = null;
+    this.plateLayer = null;
+    this.builds = 0;
+    this.lastBuildMs = 0;
+    this.drawMs = 0;
   }
 
   setSwitch(id) {
@@ -80,6 +100,7 @@ export class Keycap {
         });
       }
     }
+    this._artKey = '';
   }
   resize(w, h) { this.layout(w, h); }
 
@@ -181,22 +202,23 @@ export class Keycap {
   draw(ctx) {
     const { plate } = this;
     if (!plate || !this.keys.length) return;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    this._ensureArt();
+    const built = !!this.justBuilt;
+    this.justBuilt = false;
 
-    // 키보드 플레이트
-    ctx.save();
+    // 키보드 플레이트 (정적 텍스처)
     softShadow(ctx, plate.x + plate.w / 2, plate.y + plate.h + 14, plate.w * 0.46, 18, 0.13);
-    const pg = ctx.createLinearGradient(plate.x, plate.y, plate.x, plate.y + plate.h);
-    pg.addColorStop(0, 'rgba(255,255,255,0.72)');
-    pg.addColorStop(1, 'rgba(236,229,250,0.72)');
-    ctx.fillStyle = pg;
-    roundRect(ctx, plate.x, plate.y, plate.w, plate.h, 26);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.lineWidth = 1.3;
-    ctx.stroke();
-    ctx.restore();
+    if (this.plateLayer) {
+      ctx.drawImage(this.plateLayer.canvas, plate.x, plate.y, plate.w, plate.h);
+    }
 
     for (const k of this.keys) this._drawKey(ctx, k);
+
+    if (t0 && !built) {
+      const dt = performance.now() - t0;
+      this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
+    }
   }
 
   _drawKey(ctx, k) {
@@ -205,9 +227,13 @@ export class Keycap {
     const dz = this.maxDepth * press;
     const rad = this.rad;
     const c = k.color;
+    const P = KEY_STYLE[ART.variant] || KEY_STYLE.B;
+    const spr = this.capLayers && this.capLayers[k.i % KEY_COLORS.length];
+    if (!spr) return;
 
-    // 접지 그림자
-    softShadow(ctx, x + w / 2, y + h + this.maxDepth * 0.95, w * 0.46, h * 0.17, 0.22 * (1 - press * 0.45));
+    // 바닥 접지 그림자 — 누르면 가까워지고 진해진다
+    softShadow(ctx, x + w / 2, y + h + this.maxDepth * 0.95,
+      w * (0.46 - press * 0.04), h * (0.17 - press * 0.02), 0.22 * (1 - press * 0.30));
 
     // 눌림 글로우
     if (k.glow > 0.02) {
@@ -221,89 +247,216 @@ export class Keycap {
       ctx.restore();
     }
 
-    // 측면(벽체) — 아래로 갈수록 살짝 좁아지는 키캡 실루엣
-    const wallTop = y + dz;
-    const wallH = h + (this.maxDepth - dz);
-    const insetW = w * 0.035;
-    const wg = ctx.createLinearGradient(x, wallTop, x, wallTop + wallH);
-    wg.addColorStop(0, shade(c.base, 0.05));
-    wg.addColorStop(0.5, shade(c.base, -0.07));
-    wg.addColorStop(1, shade(c.dark, -0.12));
-    ctx.fillStyle = wg;
-    roundRect(ctx, x + insetW, wallTop + 1, w - insetW * 2, wallH, rad * 0.92);
-    ctx.fill();
+    // 측면(벽체) — 정적 스프라이트를 눌린 만큼 위에서 잘라 그린다
+    const wall = spr.wall;
+    const ss = wall.scale || 1;
+    const cw = wall.canvas.width, ch = wall.canvas.height;
+    const sy = Math.min(ch, Math.max(0, dz * ss));
+    if (ch - sy > 1) {
+      ctx.drawImage(wall.canvas, 0, sy, cw, ch - sy, x, y + sy / ss, cw / ss, (ch - sy) / ss);
+    }
 
-    // 측면 하이라이트 (좌우)
-    ctx.save();
-    roundRect(ctx, x, wallTop, w, wallH, rad);
-    ctx.clip();
-    const lg = ctx.createLinearGradient(x, 0, x + w, 0);
-    lg.addColorStop(0, 'rgba(255,255,255,0.42)');
-    lg.addColorStop(0.18, 'rgba(255,255,255,0)');
-    lg.addColorStop(0.82, 'rgba(120,80,110,0.06)');
-    lg.addColorStop(1, 'rgba(120,80,110,0.16)');
-    ctx.fillStyle = lg;
-    ctx.fillRect(x, wallTop, w, wallH);
-    ctx.restore();
-
-    // 상판
+    // 상판 — 정적 스프라이트(테두리·디시·광택·스페큘러·레전드 포함)
     const ty = y + dz;
-    const tg = ctx.createLinearGradient(x, ty, x + w * 0.7, ty + h);
-    tg.addColorStop(0, c.light);
-    tg.addColorStop(0.42, c.base);
-    tg.addColorStop(1, shade(c.base, -0.12));
-    ctx.fillStyle = tg;
-    roundRect(ctx, x, ty, w, h, rad);
-    ctx.fill();
-
-    // 상판 테두리 / 디시
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 1.6;
-    roundRect(ctx, x + 0.8, ty + 0.8, w - 1.6, h - 1.6, rad - 0.6);
-    ctx.stroke();
-
-    const inset = Math.min(w, h) * 0.13;
-    ctx.strokeStyle = rgba(c.dark, 0.24);
-    ctx.lineWidth = 1.2;
-    roundRect(ctx, x + inset, ty + inset * 0.85, w - inset * 2, h - inset * 1.6, rad * 0.7);
-    ctx.stroke();
-
-    // 상판 아래로 드리우는 그림자 (벽체와의 경계)
-    ctx.save();
-    ctx.strokeStyle = rgba(c.dark, 0.4);
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(x + rad * 0.7, ty + h - 0.6);
-    ctx.lineTo(x + w - rad * 0.7, ty + h - 0.6);
-    ctx.stroke();
-    ctx.restore();
-
-    // 광택 스트릭
-    ctx.save();
-    roundRect(ctx, x, ty, w, h, rad);
-    ctx.clip();
-    const gl = ctx.createLinearGradient(x, ty, x + w * 0.6, ty + h);
-    gl.addColorStop(0, 'rgba(255,255,255,0.55)');
-    gl.addColorStop(0.35, 'rgba(255,255,255,0.06)');
-    gl.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = gl;
-    ctx.beginPath();
-    ctx.moveTo(x - w * 0.1, ty + h * 0.75);
-    ctx.lineTo(x + w * 0.55, ty - h * 0.1);
-    ctx.lineTo(x + w * 0.95, ty - h * 0.1);
-    ctx.lineTo(x + w * 0.3, ty + h * 1.05);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    ctx.drawImage(spr.top.canvas, x, ty, w, h);
 
     // 눌림 음영 — 안쪽으로 들어간 느낌
     if (press > 0.04) {
       ctx.save();
       roundRect(ctx, x, ty, w, h, rad);
-      ctx.fillStyle = `rgba(94,64,96,${0.11 * Math.min(1, press)})`;
+      ctx.fillStyle = `rgba(94,64,96,${0.13 * Math.min(1, press) * P.pressShade})`;
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  /* ── 정적 아트 레이어 ─────────────────────────────── */
+  _ensureArt() {
+    const { plate } = this;
+    if (!plate || !this.keys.length) return;
+    const k0 = this.keys[0];
+    const key = `${ART.variant}|${Math.round(this.w)}x${Math.round(this.h)}|${Math.round(k0.w)}x${Math.round(k0.h)}`;
+    if (key === this._artKey && this.capLayers) return;
+    this._artKey = key;
+
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+    const ss = clamp(dpr, 2, 2.5);
+    const P = KEY_STYLE[ART.variant] || KEY_STYLE.B;
+
+    // 플레이트
+    this.plateLayer = this.plateLayer || createLayer();
+    const pctx = resizeLayer(this.plateLayer, plate.w, plate.h, ss);
+    this._paintPlate(pctx, plate.w, plate.h, P);
+
+    // 키캡 6색 — 측면/상판을 각각 한 장씩
+    if (!this.capLayers) this.capLayers = [];
+    for (let i = 0; i < this.keys.length; i++) {
+      const k = this.keys[i];
+      const c = k.color;
+      const slot = this.capLayers[k.i % KEY_COLORS.length] || (this.capLayers[k.i % KEY_COLORS.length] = { wall: null, top: null });
+      slot.wall = slot.wall || createLayer();
+      const wctx = resizeLayer(slot.wall, k.w, k.h + this.maxDepth + 2, ss);
+      this._paintWall(wctx, k.w, k.h + this.maxDepth + 2, this.rad, c, P);
+
+      slot.top = slot.top || createLayer();
+      const tctx = resizeLayer(slot.top, k.w, k.h, ss);
+      this._paintTop(tctx, k.w, k.h, this.rad, c, k.glyph, P);
+    }
+
+    if (t0) {
+      this.lastBuildMs = performance.now() - t0;
+      this.builds += 1;
+    }
+    this.justBuilt = true;   // 빌드가 든 프레임은 drawMs 평균에서 뺀다
+  }
+
+  _paintPlate(ctx, w, h, P) {
+    const pg = ctx.createLinearGradient(0, 0, 0, h);
+    pg.addColorStop(0, 'rgba(255,255,255,0.72)');
+    pg.addColorStop(1, 'rgba(236,229,250,0.72)');
+    ctx.fillStyle = pg;
+    roundRect(ctx, 0, 0, w, h, 26);
+    ctx.fill();
+
+    // 상단 모서리 반사
+    const top = ctx.createLinearGradient(0, 0, 0, h * 0.35);
+    top.addColorStop(0, `rgba(255,255,255,${0.34 * P.plate})`);
+    top.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = top;
+    roundRect(ctx, 0, 0, w, h, 26);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1.3;
+    roundRect(ctx, 0.7, 0.7, w - 1.4, h - 1.4, 25.4);
+    ctx.stroke();
+  }
+
+  _paintWall(ctx, w, wallH, rad, c, P) {
+    const insetW = w * 0.035;
+    const wg = ctx.createLinearGradient(0, 0, 0, wallH);
+    wg.addColorStop(0, shade(c.base, 0.06));
+    wg.addColorStop(0.40, shade(c.base, -0.08));
+    wg.addColorStop(0.86, shade(c.dark, -0.06));
+    wg.addColorStop(1, shade(c.dark, -0.14));
+    ctx.fillStyle = wg;
+    roundRect(ctx, insetW, 0, w - insetW * 2, wallH, rad * 0.92);
+    ctx.fill();
+
+    ctx.save();
+    roundRect(ctx, insetW, 0, w - insetW * 2, wallH, rad * 0.92);
+    ctx.clip();
+
+    // 측면 명암 단차 — 상판 바로 아래와 바닥 쪽을 확실히 나눈다
+    const step = ctx.createLinearGradient(0, wallH * 0.34, 0, wallH * 0.78);
+    step.addColorStop(0, 'rgba(80,50,80,0)');
+    step.addColorStop(0.55, `rgba(80,50,80,${0.10 * P.step})`);
+    step.addColorStop(1, `rgba(58,34,58,${0.18 * P.step})`);
+    ctx.fillStyle = step;
+    ctx.fillRect(0, 0, w, wallH);
+
+    // 좌우 하이라이트 / 그늘
+    const lg = ctx.createLinearGradient(0, 0, w, 0);
+    lg.addColorStop(0, `rgba(255,255,255,${0.44 * P.side})`);
+    lg.addColorStop(0.20, 'rgba(255,255,255,0)');
+    lg.addColorStop(0.80, `rgba(120,80,110,${0.07 * P.side})`);
+    lg.addColorStop(1, `rgba(120,80,110,${0.18 * P.side})`);
+    ctx.fillStyle = lg;
+    ctx.fillRect(0, 0, w, wallH);
+
+    // 바닥에 닿는 얇은 어두운 띠 (접지)
+    const foot = ctx.createLinearGradient(0, wallH - wallH * 0.10, 0, wallH);
+    foot.addColorStop(0, 'rgba(60,34,60,0)');
+    foot.addColorStop(1, `rgba(60,34,60,${0.16 * P.contact})`);
+    ctx.fillStyle = foot;
+    ctx.fillRect(0, wallH * 0.90, w, wallH * 0.10);
+    ctx.restore();
+  }
+
+  _paintTop(ctx, w, h, rad, c, glyph, P) {
+    // 상판 기본 그라데이션
+    const tg = ctx.createLinearGradient(0, 0, w * 0.7, h);
+    tg.addColorStop(0, c.light);
+    tg.addColorStop(0.42, c.base);
+    tg.addColorStop(1, shade(c.base, -0.12));
+    ctx.fillStyle = tg;
+    roundRect(ctx, 0, 0, w, h, rad);
+    ctx.fill();
+
+    ctx.save();
+    roundRect(ctx, 0, 0, w, h, rad);
+    ctx.clip();
+
+    // 상면의 부드러운 반사 — 위에서 번지는 넓은 빛
+    const refl = ctx.createLinearGradient(0, 0, w * 0.30, h * 0.95);
+    refl.addColorStop(0, `rgba(255,255,255,${0.36 * P.topRefl})`);
+    refl.addColorStop(0.42, `rgba(255,255,255,${0.12 * P.topRefl})`);
+    refl.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = refl;
+    ctx.fillRect(0, 0, w, h);
+
+    // 날카로운 스페큘러 엣지 — 위쪽 테두리 안쪽의 얇고 밝은 선
+    const edge = ctx.createLinearGradient(0, 0, w * 0.92, 0);
+    edge.addColorStop(0, `rgba(255,255,255,${0.95 * P.spec})`);
+    edge.addColorStop(0.30, `rgba(255,255,255,${0.42 * P.spec})`);
+    edge.addColorStop(0.68, 'rgba(255,255,255,0)');
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = Math.max(1, h * 0.017);
+    ctx.beginPath();
+    ctx.moveTo(rad * 0.55, h * 0.045);
+    ctx.lineTo(w - rad * 0.7, h * 0.045);
+    ctx.stroke();
+
+    // 좌측 세로 스페큘러 — 모서리를 따라 짧게
+    const vert = ctx.createLinearGradient(0, h * 0.1, 0, h * 0.6);
+    vert.addColorStop(0, `rgba(255,255,255,${0.55 * P.spec})`);
+    vert.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.strokeStyle = vert;
+    ctx.lineWidth = Math.max(1, w * 0.012);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.03, h * 0.16);
+    ctx.lineTo(w * 0.03, h * 0.52);
+    ctx.stroke();
+
+    // 작고 단단한 광점 (플라스틱 특유의 또렷한 반사)
+    const gx = w * 0.17, gy = h * 0.12;
+    const glint = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.min(w, h) * 0.13);
+    glint.addColorStop(0, `rgba(255,255,255,${0.88 * P.spec})`);
+    glint.addColorStop(0.55, `rgba(255,255,255,${0.26 * P.spec})`);
+    glint.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glint;
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, Math.min(w, h) * 0.13, Math.min(w, h) * 0.075, -0.4, 0, TAU);
+    ctx.fill();
+
+    // 디시(오목) 테두리
+    const inset = Math.min(w, h) * 0.13;
+    ctx.strokeStyle = rgba(c.dark, 0.22);
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, inset, inset * 0.85, w - inset * 2, h - inset * 1.6, rad * 0.7);
+    ctx.stroke();
+    // 디시 안쪽 아래 그늘 — 접시처럼 살짝 들어간 느낌
+    const dish = ctx.createLinearGradient(0, h * 0.42, 0, h - inset * 0.7);
+    dish.addColorStop(0, rgba(c.dark, 0));
+    dish.addColorStop(1, rgba(c.dark, 0.10 * P.step));
+    ctx.fillStyle = dish;
+    roundRect(ctx, inset, inset * 0.85, w - inset * 2, h - inset * 1.6, rad * 0.7);
+    ctx.fill();
+
+    // 상판 아래로 드리우는 그림자 (상판과 벽체의 경계)
+    const bottom = ctx.createLinearGradient(0, h - h * 0.10, 0, h);
+    bottom.addColorStop(0, rgba(c.dark, 0));
+    bottom.addColorStop(1, rgba(c.dark, 0.42));
+    ctx.fillStyle = bottom;
+    ctx.fillRect(0, h * 0.90, w, h * 0.10);
+    ctx.restore();
+
+    // 상판 테두리
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, 0.8, 0.8, w - 1.6, h - 1.6, rad - 0.6);
+    ctx.stroke();
 
     // 레전드
     const fs = Math.min(w, h) * 0.38;
@@ -311,12 +464,26 @@ export class Keycap {
     ctx.font = `800 ${fs}px -apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = rgba(c.ink, 0.82 + k.glow * 0.15);
+    ctx.fillStyle = rgba(c.ink, 0.86);
     ctx.shadowColor = 'rgba(255,255,255,0.9)';
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 1.2;
-    ctx.fillText(k.glyph, x + w / 2, ty + h / 2 + fs * 0.03);
+    ctx.fillText(glyph, w / 2, h / 2 + fs * 0.03);
     ctx.restore();
+  }
+
+  /* 렌더 계측 (진단용) */
+  artPerf() {
+    return {
+      variant: ART.get(),
+      canvas: [Math.round(this.w), Math.round(this.h)],
+      builds: this.builds,
+      lastBuildMs: Math.round(this.lastBuildMs * 100) / 100,
+      drawMs: Math.round(this.drawMs * 100) / 100,
+      layers: this.capLayers ? this.capLayers.length : 0,
+      layerPx: this.capLayers && this.capLayers[0] && this.capLayers[0].top
+        ? [this.capLayers[0].top.canvas.width, this.capLayers[0].top.canvas.height] : null,
+    };
   }
 
   debug() {

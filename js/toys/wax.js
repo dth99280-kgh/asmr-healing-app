@@ -1,6 +1,9 @@
 /* wax.js — 왁뿌볼: 균열 전파 → 파열 → 자동 리셋 */
 
-import { softShadow, rgba, clamp, rand, mix } from '../draw.js';
+import {
+  softShadow, rgba, clamp, rand, mix,
+  createLayer, resizeLayer, ellipseGrad, grainTile, grainOver, ART,
+} from '../draw.js';
 
 export const WAX_THEMES = [
   {
@@ -30,6 +33,13 @@ export const WAX_THEMES = [
 ];
 
 const TAU = Math.PI * 2;
+
+/* 시안별 유리 껍질 재료 파라미터 — 겉면 연출 강도만 바꾼다 */
+const WAX_STYLE = {
+  A: { topLight: 0.00, form: 0.55, glass: 0.35, band: false, env: 0.30, bounce: 0.55, gloss: 0.80, stripe: 0.00, grain: 0.000 },
+  B: { topLight: 0.14, form: 1.00, glass: 1.00, band: true, env: 0.70, bounce: 0.85, gloss: 1.18, stripe: 1.00, grain: 0.045 },
+  C: { topLight: 0.20, form: 1.05, glass: 1.15, band: true, env: 0.78, bounce: 0.95, gloss: 1.30, stripe: 1.15, grain: 0.035 },
+};
 
 export class Wax {
   constructor({ audio = null, haptic = null, theme = 0 } = {}) {
@@ -61,12 +71,20 @@ export class Wax {
     this.shake = 0;
     this.impacts = [];
     this.coreSeed = Math.random() * 10;
+
+    /* 유리 껍질 정적 레이어 캐시 */
+    this._artKey = '';
+    this.shellLayer = null;
+    this.builds = 0;
+    this.lastBuildMs = 0;
+    this.drawMs = 0;
   }
 
   get themeInfo() { return WAX_THEMES[this.theme % WAX_THEMES.length]; }
 
   setTheme(i) {
     this.theme = ((i % WAX_THEMES.length) + WAX_THEMES.length) % WAX_THEMES.length;
+    this._artKey = '';
     this.reset(true);
   }
 
@@ -76,6 +94,7 @@ export class Wax {
     this.cy = h * 0.48;
     this.R = Math.min(w * 0.355, h * 0.278);
     this._seedGlitter();
+    this._artKey = '';
   }
   resize(w, h) { this.layout(w, h); }
 
@@ -320,6 +339,7 @@ export class Wax {
   draw(ctx) {
     const { cx, cy, R } = this;
     const T = this.themeInfo;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
     const sx = this.shake > 0 ? rand(-1, 1) * this.shake * 5 : 0;
     const sy = this.shake > 0 ? rand(-1, 1) * this.shake * 5 : 0;
 
@@ -376,48 +396,34 @@ export class Wax {
     }
 
     ctx.restore();
+
+    const builtNow = !!this.justBuilt;   // 이 프레임에서 껍질 레이어를 새로 구웠다면 평균에서 뺀다
+    this.justBuilt = false;
+    if (t0 && !builtNow) {
+      const dt = performance.now() - t0;
+      this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
+    }
   }
 
   _drawShell(ctx, T, R) {
+    this._ensureArt();
     const sc = this.appear < 1 ? 0.55 + 0.45 * easeOutBack(this.appear) : 1;
     const scale = this.phase === 'reform' ? 0.55 + 0.45 * easeOutBack(this.appear) : sc;
     ctx.save();
     ctx.scale(scale, scale);
 
-    // 왁스 몸체 — 위에서 내려오는 빛
-    const g = ctx.createLinearGradient(0, -R, 0, R);
-    g.addColorStop(0, T.shell[0]);
-    g.addColorStop(0.38, T.shell[1]);
-    g.addColorStop(0.84, T.shell[2]);
-    g.addColorStop(1, mix(T.shell[2], T.deep, 0.6));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, R, 0, TAU);
-    ctx.fill();
+    /* 유리 껍질 — 정적 텍스처 1장 (두꺼운 테두리·굴절·환경 반사·스페큘러 스트라이프) */
+    if (this.shellLayer) {
+      const S = this.shellLayer.w;
+      ctx.drawImage(this.shellLayer.canvas, -S / 2, -S / 2, S, S);
+    } else {
+      ctx.fillStyle = T.shell[1];
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, TAU);
+      ctx.fill();
+    }
 
-    // 안쪽 왁스 두께 + 하단 음영
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, 0, R, 0, TAU);
-    ctx.clip();
-    const rim = ctx.createRadialGradient(0, 0, R * 0.62, 0, 0, R);
-    rim.addColorStop(0, 'rgba(255,255,255,0)');
-    rim.addColorStop(0.68, rgba(T.deep, 0.05));
-    rim.addColorStop(0.92, rgba(T.deep, 0.2));
-    rim.addColorStop(1, rgba(T.deep, 0.46));
-    ctx.fillStyle = rim;
-    ctx.beginPath();
-    ctx.arc(0, 0, R, 0, TAU);
-    ctx.fill();
-
-    const bg = ctx.createLinearGradient(0, R * 0.35, 0, R);
-    bg.addColorStop(0, rgba(T.deep, 0));
-    bg.addColorStop(1, rgba(T.deep, 0.16));
-    ctx.fillStyle = bg;
-    ctx.fillRect(-R, R * 0.3, R * 2, R * 0.72);
-    ctx.restore();
-
-    // 안쪽 글리터
+    // 안쪽 글리터 — 표면 아래에서 트윙클
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, R * 0.94, 0, TAU);
@@ -445,44 +451,6 @@ export class Wax {
     }
     ctx.restore();
     ctx.globalAlpha = 1;
-
-    // 부드러운 상단 광택
-    const gloss = ctx.createRadialGradient(-R * 0.3, -R * 0.34, R * 0.02, -R * 0.28, -R * 0.3, R * 0.6);
-    gloss.addColorStop(0, 'rgba(255,255,255,0.16)');
-    gloss.addColorStop(0.45, 'rgba(255,255,255,0.05)');
-    gloss.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = gloss;
-    ctx.beginPath();
-    ctx.arc(0, 0, R, 0, TAU);
-    ctx.fill();
-
-    // 스페큘러 (작고 선명하게)
-    ctx.save();
-    ctx.translate(-R * 0.34, -R * 0.4);
-    ctx.rotate(-0.62);
-    const sp = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 0.3);
-    sp.addColorStop(0, 'rgba(255,255,255,0.95)');
-    sp.addColorStop(0.7, 'rgba(255,255,255,0.6)');
-    sp.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = sp;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, R * 0.17, R * 0.082, 0, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-
-    // 테두리
-    ctx.strokeStyle = rgba(T.deep, 0.2);
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, R - 1, 0, TAU);
-    ctx.stroke();
-
-    // 상단 얇은 하이라이트 아크
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, R - 2.4, Math.PI * 1.08, Math.PI * 1.72);
-    ctx.stroke();
 
     // 균열
     this._drawCracks(ctx, T, R);
@@ -515,6 +483,197 @@ export class Wax {
     }
 
     ctx.restore();
+  }
+
+  /* ── 유리 껍질 정적 레이어 ─────────────────────────── */
+  _ensureArt() {
+    const R = this.R;
+    if (R < 4 || !this.w) return;
+    const key = `${ART.variant}|${this.theme}|${Math.round(R)}`;
+    if (key === this._artKey && this.shellLayer) return;
+    this._artKey = key;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+    const ss = clamp(dpr, 2, 3) * 1.15;
+    const S = R * 2.12;
+    this.shellLayer = this.shellLayer || createLayer();
+    const sctx = resizeLayer(this.shellLayer, S, S, ss);
+    this._paintShell(sctx, S, this.themeInfo, ART.variant, ss);
+    if (t0) {
+      this.lastBuildMs = performance.now() - t0;
+      this.builds += 1;
+    }
+    this.justBuilt = true;   // 빌드가 든 프레임은 drawMs 평균에서 뺀다
+  }
+
+  _paintShell(ctx, S, T, V, ss) {
+    const R = this.R;
+    const c = S / 2;
+    const P = WAX_STYLE[V] || WAX_STYLE.B;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(c, c, R * 1.02, 0, TAU);
+    ctx.clip();
+
+    /* ① 왁스 몸체 — 위에서 내려오는 빛 */
+    const g = ctx.createLinearGradient(0, c - R, 0, c + R);
+    g.addColorStop(0, mix(T.shell[0], '#ffffff', P.topLight));
+    g.addColorStop(0.38, T.shell[1]);
+    g.addColorStop(0.84, T.shell[2]);
+    g.addColorStop(1, mix(T.shell[2], T.deep, 0.6));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(c, c, R, 0, TAU);
+    ctx.fill();
+
+    /* ② 구형 폼 — 오른쪽 아래가 가라앉아 공처럼 */
+    ellipseGrad(ctx, c + R * 0.34, c + R * 0.40, R * 1.30, R * 1.24, [
+      [0, rgba(T.deep, 0.22 * P.form)],
+      [0.45, rgba(T.deep, 0.10 * P.form)],
+      [1, rgba(T.deep, 0)],
+    ]);
+
+    /* ③ 좌상단 키 라이트 */
+    ellipseGrad(ctx, c - R * 0.28, c - R * 0.38, R * 1.00, R * 0.94, [
+      [0, 'rgba(255,255,255,0.26)'],
+      [0.45, 'rgba(255,255,255,0.08)'],
+      [1, 'rgba(255,255,255,0)'],
+    ]);
+
+    /* ④ 두꺼운 유리 테두리 — 안쪽에서 바깥으로 짙어지는 두께 + 안쪽 밝은 모서리 */
+    if (P.glass > 0) {
+      const rim = ctx.createRadialGradient(c, c, R * 0.78, c, c, R);
+      rim.addColorStop(0, rgba(T.deep, 0));
+      rim.addColorStop(0.52, rgba(T.deep, 0.05 * P.glass));
+      rim.addColorStop(0.84, rgba(T.deep, 0.19 * P.glass));
+      rim.addColorStop(1, rgba(T.deep, 0.46 * P.glass));
+      ctx.fillStyle = rim;
+      ctx.beginPath();
+      ctx.arc(c, c, R, 0, TAU);
+      ctx.fill();
+
+      // 유리 벽 안쪽 모서리 — 위쪽만 밝고 아래로 갈수록 잦아드는 림라이트
+      const innerRim = ctx.createLinearGradient(0, c - R, 0, c + R);
+      innerRim.addColorStop(0, `rgba(255,255,255,${0.46 * P.glass})`);
+      innerRim.addColorStop(0.45, `rgba(255,255,255,${0.18 * P.glass})`);
+      innerRim.addColorStop(0.78, 'rgba(255,255,255,0)');
+      innerRim.addColorStop(1, `rgba(255,255,255,${0.12 * P.glass})`);
+      ctx.strokeStyle = innerRim;
+      ctx.lineWidth = Math.max(0.8, R * 0.020);
+      ctx.beginPath();
+      ctx.arc(c, c, R * 0.918, 0, TAU);
+      ctx.stroke();
+
+      // 바닥 안쪽에 맺힌 굴절 하이라이트 (유리 두께를 통과한 빛)
+      ellipseGrad(ctx, c - R * 0.02, c + R * 0.80, R * 0.74, R * 0.19, [
+        [0, `rgba(255,255,255,${0.30 * P.glass})`],
+        [0.55, `rgba(255,255,255,${0.11 * P.glass})`],
+        [1, 'rgba(255,255,255,0)'],
+      ]);
+      // 상단 안쪽 반사 — 테두리 안쪽으로 돌아 들어오는 빛
+      ellipseGrad(ctx, c - R * 0.10, c - R * 0.86, R * 0.62, R * 0.14, [
+        [0, `rgba(255,255,255,${0.22 * P.glass})`],
+        [1, 'rgba(255,255,255,0)'],
+      ]);
+    }
+
+    /* ⑤ 환경 반사 띠 — 위는 차가운 흰빛, 아래는 따뜻한 살구빛 */
+    if (P.band) {
+      let band = ctx.createLinearGradient(0, c - R * 0.92, 0, c - R * 0.10);
+      band.addColorStop(0, 'rgba(226,240,255,0)');
+      band.addColorStop(0.30, `rgba(230,242,255,${0.34 * P.env})`);
+      band.addColorStop(0.52, `rgba(255,255,255,${0.26 * P.env})`);
+      band.addColorStop(0.82, 'rgba(255,255,255,0)');
+      band.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = band;
+      ctx.fillRect(0, c - R * 0.92, S, R * 0.84);
+
+      band = ctx.createLinearGradient(0, c + R * 0.22, 0, c + R * 0.98);
+      band.addColorStop(0, 'rgba(255,206,172,0)');
+      band.addColorStop(0.40, `rgba(255,200,164,${0.30 * P.env})`);
+      band.addColorStop(0.66, `rgba(255,232,208,${0.20 * P.env})`);
+      band.addColorStop(1, 'rgba(255,206,172,0)');
+      ctx.fillStyle = band;
+      ctx.fillRect(0, c + R * 0.22, S, R * 0.78);
+    }
+
+    /* ⑥ 바닥 반사광 — 아래에서 올라오는 빛 */
+    ellipseGrad(ctx, c, c + R * 1.02, R * 0.92, R * 0.34, [
+      [0, `rgba(255,246,232,${0.34 * P.bounce})`],
+      [0.40, `rgba(255,240,224,${0.20 * P.bounce})`],
+      [0.75, `rgba(255,240,224,${0.06 * P.bounce})`],
+      [1, 'rgba(255,240,224,0)'],
+    ]);
+
+    /* ⑦ 큰 부드러운 광택 */
+    const gloss = ctx.createRadialGradient(c - R * 0.30, c - R * 0.34, R * 0.02, c - R * 0.28, c - R * 0.30, R * 0.62);
+    gloss.addColorStop(0, `rgba(255,255,255,${0.20 * P.gloss})`);
+    gloss.addColorStop(0.45, `rgba(255,255,255,${0.07 * P.gloss})`);
+    gloss.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gloss;
+    ctx.beginPath();
+    ctx.arc(c, c, R, 0, TAU);
+    ctx.fill();
+
+    /* ⑧ 좁은 스페큘러 — 작고 선명한 반사점 */
+    ctx.save();
+    ctx.translate(c - R * 0.34, c - R * 0.40);
+    ctx.rotate(-0.62);
+    ellipseGrad(ctx, 0, 0, R * 0.17, R * 0.082, [
+      [0, 'rgba(255,255,255,0.95)'],
+      [0.62, 'rgba(255,255,255,0.62)'],
+      [1, 'rgba(255,255,255,0)'],
+    ]);
+    ctx.restore();
+
+    /* ⑨ 표면 스페큘러 스트라이프 — 유리면을 가로지르는 가늘고 긴 반사 */
+    if (P.stripe > 0) {
+      ctx.save();
+      ctx.translate(c - R * 0.28, c - R * 0.34);
+      ctx.rotate(-0.62);
+      const long = (x, y, rx, ry, a) => ellipseGrad(ctx, x, y, rx, ry, [
+        [0, 'rgba(255,255,255,0)'],
+        [0.10, `rgba(255,255,255,${a * 0.42})`],
+        [0.34, `rgba(255,255,255,${a})`],
+        [0.70, `rgba(255,255,255,${a * 0.52})`],
+        [0.90, `rgba(255,255,255,${a * 0.12})`],
+        [1, 'rgba(255,255,255,0)'],
+      ]);
+      long(0, 0, R * 0.30 * P.stripe, R * 0.024 * P.stripe, 0.40);
+      long(R * 0.06, R * 0.15, R * 0.20 * P.stripe, R * 0.014 * P.stripe, 0.24);
+      // 오른쪽 아래 반사 (바닥에서 올라온 빛이 유리에 맺힌 것)
+      long(R * 0.98, R * 0.98, R * 0.16 * P.stripe, R * 0.020 * P.stripe, 0.14);
+      ctx.restore();
+    }
+
+    /* ⑩ 가장자리 접지 음영 */
+    const edge = ctx.createLinearGradient(0, c + R * 0.55, 0, c + R);
+    edge.addColorStop(0, rgba(T.deep, 0));
+    edge.addColorStop(1, rgba(T.deep, 0.16));
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, c + R * 0.55, S, R * 0.47);
+
+    /* ⑪ 미세 파우더 그레인 */
+    if (P.grain > 0) {
+      const tile = grainTile({ size: 160, cell: clamp(Math.round(ss * 1.3), 2, 8), seed: 51 + this.theme * 5 });
+      grainOver(ctx, tile, P.grain, 'overlay');
+    }
+
+    ctx.restore();
+
+    /* ⑫ 테두리 마감선 · 상단 얇은 하이라이트 아크 */
+    ctx.strokeStyle = rgba(T.deep, 0.20);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(c, c, R - 0.8, 0, TAU);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(c, c, R - 2.4, Math.PI * 1.08, Math.PI * 1.72);
+    ctx.stroke();
   }
 
   _drawCracks(ctx, T, R) {
@@ -612,6 +771,20 @@ export class Wax {
     }
     ctx.globalAlpha = 1;
     ctx.restore();
+  }
+
+  /* 렌더 계측 (진단용) */
+  artPerf() {
+    return {
+      variant: ART.get(),
+      theme: this.themeInfo.id,
+      canvas: [Math.round(this.w), Math.round(this.h)],
+      R: Math.round(this.R),
+      builds: this.builds,
+      lastBuildMs: Math.round(this.lastBuildMs * 100) / 100,
+      drawMs: Math.round(this.drawMs * 100) / 100,
+      layerPx: this.shellLayer ? [this.shellLayer.canvas.width, this.shellLayer.canvas.height] : null,
+    };
   }
 
   debug() {

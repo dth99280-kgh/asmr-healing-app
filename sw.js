@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.2.0';
+const VERSION = 'v1.3.0';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -11,6 +11,7 @@ const ASSETS = [
   './js/store.js',
   './js/audio.js',
   './js/draw.js',
+  './js/stage.js',
   './js/screens.js',
   './js/toys/index.js',
   './js/toys/squishy.js',
