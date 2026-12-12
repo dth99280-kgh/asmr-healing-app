@@ -690,6 +690,38 @@ export class AudioEngine {
     n.connect(lp); lp.connect(lpg); lpg.connect(this.master);
   }
 
+  /** 관통한 모래가 쏟아지는 낮은 사르르 — v1.3.6 */
+  sandPour(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const dur = 0.62;
+
+    const n = this._noiseSrc(t, dur + 0.05);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1150 + Math.random() * 350, t);
+    lp.frequency.exponentialRampToValueAtTime(300, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.07 * power, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.018, t + dur * 0.62);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(lp); lp.connect(g);
+    const pan = this._pan(g, (Math.random() - 0.5) * 0.5);
+    pan.connect(this.master);
+
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(124, t);
+    o.frequency.exponentialRampToValueAtTime(76, t + 0.42);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.028 * power, t + 0.03);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    o.connect(og); og.connect(this.master);
+    o.start(t); o.stop(t + 0.55);
+  }
+
   /* ── 젤리 ─────────────────────────────────────────── */
   jellySquish() {
     const ctx = this._ready(); if (!ctx) return;

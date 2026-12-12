@@ -1,6 +1,7 @@
 /* jelly.js — 젤리: 슈퍼에그립 소프트바디 · 눌림/지글지글 흔들림/통통 튐 */
 
 import { closedSpline, softShadow, rgba, mix, clamp } from '../draw.js';
+import { emit } from './act.js';
 
 export const JELLY_THEMES = [
   {
@@ -19,18 +20,32 @@ export const JELLY_THEMES = [
     id: 'soda', name: '소다', swatch: 'linear-gradient(150deg,#eefaff,#7fd3ee)',
     t1: '#eafbff', t2: '#b8e8f7', t3: '#74cbe9', deep: '#3c95b5', shine: '#f7feff', sugar: '#fff',
   },
+  /* v1.3.6 — 이름 붙은 디자인 */
+  {
+    id: 'peach', name: '복숭아', swatch: 'linear-gradient(150deg,#fff3ec,#ffae90)',
+    t1: '#fff3ec', t2: '#ffd3bd', t3: '#ffae90', deep: '#d97a58', shine: '#fff8f4', sugar: '#fff', gloss: 1.1,
+  },
+  {
+    id: 'milkjelly', name: '우유 젤리', swatch: 'linear-gradient(150deg,#fffdf9,#e6d0b4)',
+    t1: '#fffdf9', t2: '#f5e7d3', t3: '#e6d0b4', deep: '#b99a78', shine: '#fffdf8', sugar: '#fff', gloss: 0.95,
+  },
+  {
+    id: 'muscat', name: '샤인머스캣', swatch: 'linear-gradient(150deg,#f6ffe9,#b2e070)',
+    t1: '#f6ffe9', t2: '#d8f5ab', t3: '#b2e070', deep: '#82ad46', shine: '#fbfff2', sugar: '#fff', gloss: 1.2,
+  },
 ];
 
 const N = 34;
 const TAU = Math.PI * 2;
 
 export class Jelly {
-  constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, theme = 0, idle = false } = {}) {
     this.type = 'jelly';
     this.themes = JELLY_THEMES;
     this.themePanelLabel = '젤리 맛';
     this.audio = audio;
     this.haptic = haptic;
+    this.onAction = onAction;
     this.idle = idle;
     this.theme = ((theme % JELLY_THEMES.length) + JELLY_THEMES.length) % JELLY_THEMES.length;
     this.t = 0;
@@ -128,6 +143,7 @@ export class Jelly {
     });
     this.pressCount++;
     if (!this.idle) { this.audio?.jellySquish(); this.haptic?.('jelly'); }
+    emit(this, 'press', { x, y, power: 0.7 });
     return true;
   }
 
@@ -152,6 +168,7 @@ export class Jelly {
       this.hops++;
     }
     if (!this.idle) { this.audio?.jellyWobble(); this.haptic?.('release'); }
+    emit(this, 'wobble', { x: this.cx + d.x, y: this.cy + d.y, power: Math.min(1, Math.abs(this.jigV) * 0.3 + 0.4) });
     return true;
   }
 

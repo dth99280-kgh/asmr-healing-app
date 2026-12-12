@@ -1,6 +1,7 @@
 /* soap.js — 비누 자르기: 칼날이 지나가며 얇은 조각이 밀려 나오고 부스러기가 쌓인다 */
 
 import { roundRect, softShadow, rgba, shade, clamp, rand } from '../draw.js';
+import { emit } from './act.js';
 
 export const SOAP_THEMES = [
   {
@@ -23,6 +24,22 @@ export const SOAP_THEMES = [
     top1: '#fffcf9', top2: '#ffe8db', top3: '#ffcdb6', wall: '#f0b199', deep: '#cf8f77',
     curl: '#fffaf6', crumb: '#ffe0cf', label: '#ffe9dd',
   },
+  /* v1.3.6 — 이름 붙은 디자인 */
+  {
+    id: 'milkbar', name: '우유비누', swatch: 'linear-gradient(150deg,#ffffff,#f2e6d4)',
+    top1: '#ffffff', top2: '#fdf6ec', top3: '#f2e6d4', wall: '#e6d8c2', deep: '#c6b294',
+    curl: '#fffdf8', crumb: '#f2e8d8', ink: '#a8987f', label: '#f8efe0', gloss: 1.15,
+  },
+  {
+    id: 'greentea', name: '녹차 비누', swatch: 'linear-gradient(150deg,#f8fffa,#b9dcc0)',
+    top1: '#f9fffb', top2: '#dff2e2', top3: '#b9dcc0', wall: '#9cc9a6', deep: '#79a684',
+    curl: '#f6fdf8', crumb: '#d4ecda', ink: '#7f9c86', label: '#e8f6ec', gloss: 1.05,
+  },
+  {
+    id: 'goldmocha', name: '황금 모카', swatch: 'linear-gradient(150deg,#fffbf2,#ddbd90)',
+    top1: '#fffcf5', top2: '#f4e2c4', top3: '#ddbd90', wall: '#cda97a', deep: '#a8845a',
+    curl: '#fff9ef', crumb: '#ecd9bb', ink: '#94744c', label: '#f7ecd8', gloss: 0.95,
+  },
 ];
 
 const TAU = Math.PI * 2;
@@ -31,12 +48,13 @@ const TAU = Math.PI * 2;
 const GONE_WAIT = 0.6;
 
 export class Soap {
-  constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, theme = 0, idle = false } = {}) {
     this.type = 'soap';
     this.themes = SOAP_THEMES;
     this.themePanelLabel = '비누 색';
     this.audio = audio;
     this.haptic = haptic;
+    this.onAction = onAction;
     this.idle = idle;
     this.theme = ((theme % SOAP_THEMES.length) + SOAP_THEMES.length) % SOAP_THEMES.length;
     this.t = 0;
@@ -121,6 +139,7 @@ export class Soap {
     this.cutting = false;
     this.bladeX = null;
     if (!this.idle) this.haptic?.('release');
+    emit(this, 'sliceEnd', { x: this.bar ? this.bar.cx : this.w / 2, y: this.bar ? this.bar.y + this.bar.h * 0.4 : this.h / 2, power: 0.4 });
     return true;
   }
 
@@ -171,6 +190,7 @@ export class Soap {
         this.lastSliceSfx = now;
         this.audio?.soapSlice();
         this.haptic?.('slice');
+        emit(this, 'slice', { x: this.bladeX || b.cx, y: b.y + b.h * 0.4, power: 0.7 });
       }
     }
 

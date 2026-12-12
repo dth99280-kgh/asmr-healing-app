@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.3.5';
+const VERSION = 'v1.3.6';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -13,7 +13,9 @@ const ASSETS = [
   './js/draw.js',
   './js/stage.js',
   './js/screens.js',
+  './js/showcase.js',
   './js/toys/index.js',
+  './js/toys/act.js',
   './js/toys/squishy.js',
   './js/toys/wax.js',
   './js/toys/keycap.js',

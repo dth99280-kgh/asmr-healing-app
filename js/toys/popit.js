@@ -1,6 +1,7 @@
 /* popit.js — 팝잇: 실리콘 버블 판 · 눌린 버블이 오목하게 남는다 */
 
 import { roundRect, softShadow, rgba, shade, clamp } from '../draw.js';
+import { emit } from './act.js';
 
 export const POPIT_THEMES = [
   {
@@ -23,6 +24,22 @@ export const POPIT_THEMES = [
     board1: '#fffdf2', board2: '#ffecbf', rim: '#e8cd8c',
     bubble1: '#ffffff', bubble2: '#fff3d2', bubble3: '#ffd98e', deep: '#d0a04d', ink: '#9c7430',
   },
+  /* v1.3.6 — 이름 붙은 디자인 */
+  {
+    id: 'bobatea', name: '버블티', swatch: 'linear-gradient(150deg,#fdf6ee,#e8cfb0 55%,#a97c4f)',
+    board1: '#fdf6ee', board2: '#e8cfb0', rim: '#cba87f',
+    bubble1: '#fffbf4', bubble2: '#e8d3b6', bubble3: '#a97c4f', deep: '#7d5732', ink: '#5c3f24',
+  },
+  {
+    id: 'strawmilk', name: '딸기 우유', swatch: 'linear-gradient(150deg,#fff7fa,#ffaac1)',
+    board1: '#fff8fb', board2: '#ffd3e0', rim: '#f0a9bf',
+    bubble1: '#ffffff', bubble2: '#ffe1ea', bubble3: '#ffaac1', deep: '#e07d9b', ink: '#b25a77',
+  },
+  {
+    id: 'sodapop', name: '소다 팝', swatch: 'linear-gradient(150deg,#f4fbff,#9fd2f7)',
+    board1: '#f6fcff', board2: '#cfe9ff', rim: '#9dc9ef',
+    bubble1: '#ffffff', bubble2: '#e2f3ff', bubble3: '#9fd2f7', deep: '#5f9fc9', ink: '#3f759b',
+  },
 ];
 
 const COLS = 5;
@@ -34,12 +51,13 @@ const ALL_WAIT = 0.8;
 const PREP_LABEL_AT = 0.35;
 
 export class Popit {
-  constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, theme = 0, idle = false } = {}) {
     this.type = 'popit';
     this.themes = POPIT_THEMES;
     this.themePanelLabel = '실리콘 색';
     this.audio = audio;
     this.haptic = haptic;
+    this.onAction = onAction;
     this.idle = idle;
     this.theme = ((theme % POPIT_THEMES.length) + POPIT_THEMES.length) % POPIT_THEMES.length;
     this.cols = COLS;
@@ -161,6 +179,7 @@ export class Popit {
     if (!this.idle) {
       this.audio?.popitPop(clamp(power + Math.random() * 0.35, 0, 1.4));
       this.haptic?.('pop');
+      emit(this, 'pop', { x: b.x, y: b.y, power });
     }
     if (this.poppedCount() === this.bubbles.length) {
       this.allT = 0;
@@ -188,6 +207,7 @@ export class Popit {
     for (const b of this.bubbles) b.wob = Math.random() * TAU;
     this.boards++;
     if (!this.idle) { this.audio?.uiPop?.(); this.haptic?.('soft'); }
+    if (this.boards > 1) emit(this, 'newboard', { x: this.w / 2, y: this.h / 2, power: 0.5 });
   }
 
   /* ── 물리 ───────────────────────────────────────── */

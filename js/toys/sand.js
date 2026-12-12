@@ -1,6 +1,7 @@
 /* sand.js — 모래 자르기: 키네틱 샌드 높이맵 · 파낸 골과 흘러내리는 입자 */
 
 import { roundRect, softShadow, rgba, shade, clamp, rand, lerp } from '../draw.js';
+import { emit } from './act.js';
 
 export const SAND_THEMES = [
   {
@@ -23,18 +24,35 @@ export const SAND_THEMES = [
     s1: '#fbf7ff', s2: '#e9def9', s3: '#d4c4ec', s4: '#b8a6d6', deep: '#8d7aae',
     tray1: '#fcf9ff', tray2: '#efe7fb', rim: '#dcd0f0',
   },
+  /* v1.3.6 — 이름 붙은 디자인 */
+  {
+    id: 'seolhwa', name: '설화', swatch: 'linear-gradient(150deg,#fffdf8,#e6ddcd)',
+    s1: '#fffdf8', s2: '#f6f1e6', s3: '#e6ddcd', s4: '#cfc3ad', deep: '#a89a82',
+    tray1: '#fffdfa', tray2: '#f5efe4', rim: '#e4d9c8', gloss: 1.1,
+  },
+  {
+    id: 'blackhoney', name: '흑당', swatch: 'linear-gradient(150deg,#f2e9e0,#8f6b4f)',
+    s1: '#f2e9e0', s2: '#d8c4b2', s3: '#b89478', s4: '#8f6b4f', deep: '#68482f',
+    tray1: '#fdf7f0', tray2: '#f0e3d6', rim: '#dfcdbc', gloss: 0.9,
+  },
+  {
+    id: 'goldsand', name: '금및 사구', swatch: 'linear-gradient(150deg,#fff8e6,#d9a95c)',
+    s1: '#fff8e6', s2: '#f8e3b4', s3: '#eec985', s4: '#d9a95c', deep: '#a97f39',
+    tray1: '#fffdf4', tray2: '#f9eed6', rim: '#ecd9b4', gloss: 1.2,
+  },
 ];
 
 const COLS = 120;
 const TAU = Math.PI * 2;
 
 export class Sand {
-  constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, theme = 0, idle = false } = {}) {
     this.type = 'sand';
     this.themes = SAND_THEMES;
     this.themePanelLabel = '모래 색';
     this.audio = audio;
     this.haptic = haptic;
+    this.onAction = onAction;
     this.idle = idle;
     this.theme = ((theme % SAND_THEMES.length) + SAND_THEMES.length) % SAND_THEMES.length;
     this.t = 0;
@@ -55,6 +73,15 @@ export class Sand {
     this.bed = null;
     this.colW = 6;
     this.maxH = 100;
+    /* v1.3.6 — 바닥까지 관통하는 모래 자르기 */
+    this.cutThrough = 0;      // 이번 세션 최대 관통 비율 (0~1)
+    this.splitCount = 1;      // 바닥까지 닿은 골로 나뉜 조각 수
+    this.strokeCols = new Set();
+    this.slumpT = 0;          // 관통 직후 벽이 사르르 무너지는 시간
+    this.pourT = 0;           // 쏟아지는 모래 연출 시간
+    this.cutCols = 0;         // 바닥까지 닿은 열 수
+    this.cutEver = false;
+    this.cutSoundAt = 0;
   }
 
   get themeInfo() { return SAND_THEMES[this.theme]; }
@@ -103,6 +130,13 @@ export class Sand {
     this.moves = 0;
     this.grainsTotal = 0;
     this.digTotal = 0;
+    this.cutThrough = 0;
+    this.splitCount = 1;
+    this.cutCols = 0;
+    this.cutEver = false;
+    this.slumpT = 0;
+    this.pourT = 0;
+    this.strokeCols.clear();
   }
 
   _grainPattern() {
@@ -133,7 +167,9 @@ export class Sand {
     if (!b) return false;
     if (x < b.x0 - 10 || x > b.x1 + 10 || y < b.top - 10 || y > b.floorY + 10) return false;
     this.pts.set(id, { x: clamp(x, b.x0, b.x1), y: clamp(y, b.top, b.floorY - 4) });
-    this._carve(x, y, 1.5);
+    this.strokeCols.clear();
+    this.strokeH0 = Float32Array.from(this.finalHeights || this.heights);
+    this._carve(x, y, 0.5);
     this.moves++;
     if (!this.idle) { this.audio?.sandCarve(); this.haptic?.('carve'); }
     return true;
@@ -147,7 +183,8 @@ export class Sand {
     const ny = clamp(y, b.top, b.floorY - 4);
     const dist = Math.hypot(nx - p.x, ny - p.y);
     if (dist < 1.5) return true;
-    const steps = Math.max(1, Math.ceil(dist / 4));
+    // v1.3.6 — 손가락이 빠르게 지나가도 칼자국이 끊기지 않도록 4px 단위로 나눠 긋는다
+    const steps = Math.min(96, Math.max(1, Math.ceil(dist / 4)));
     for (let s = 1; s <= steps; s++) {
       this._carve(lerp(p.x, nx, s / steps), lerp(p.y, ny, s / steps), 1);
     }
@@ -169,67 +206,94 @@ export class Sand {
 
   cancelAll() { this.pts.clear(); }
 
-  /** 손가락 아래의 모래를 파낸다 — 파낸 모래의 일부가 양옆에 부드럽게 쌓인다 */
+  /** v1.3.6 — 손가락 아래에 좁은 V 단면의 골을 바닥까지 판다.
+      파낸 모래를 옆에 쌓지 않으므로 한 번 그으면 모래가 두 조각으로 갈라진다. */
   _carve(x, y, strength = 1) {
     const b = this.bed;
     if (!b) return;
     const ci = clamp(Math.round(((x - b.x0) / b.w) * (COLS - 1)), 0, COLS - 1);
-    const surf = this.surfaceY(ci);
-    // 모래 표면 위 공중에서 끌면 파지 않는다
+    // 공중 가드 기준은 '이 번 stroke가 시작될 때의 표면'이다.
+    // 골이 깊어져 표면이 내려가도 손가락이 계속 자를 수 있어야 관통한다.
+    const base = this.strokeH0 || this.heights;
+    const surf = b.floorY - base[ci];
     if (y < surf - 30) return;
-    // 표면보다 아래를 누르면 조금 더 깊게
-    const deep = clamp(1 + Math.max(0, y - surf) * 0.03, 0.9, 2.8);
-    const depth = b.h * 0.012 * strength * deep;
-    const reach = Math.max(4, Math.round(COLS * 0.045));
-    const sigma = reach * 0.52;
+
+    // 손가락이 표면 아래로 들어간 만큼 더 깊게
+    const under = clamp((y - surf) / (b.h * 0.16), 0, 1);
+    const depth = b.h * (0.34 + 0.22 * under) * strength;
+    // 단면 폭은 예전 reach(COLS*0.045)의 40~60% — 좁은 V
+    const W = Math.max(2, Math.round(COLS * 0.026));
 
     let moved = 0;
-    for (let k = -reach * 2; k <= reach * 2; k++) {
+    let bottomed = 0;
+    for (let k = -W; k <= W; k++) {
       const i = ci + k;
       if (i < 0 || i >= COLS) continue;
-      const f = Math.exp(-(k * k) / (2 * sigma * sigma));
-      if (f < 0.02) continue;
+      const f = 1 - Math.abs(k) / (W + 0.5);   // 가운데 1 → 벽 0, 날카로운 V
+      if (f <= 0) continue;
       const before = this.heights[i];
-      this.heights[i] = Math.max(b.h * 0.03, before - depth * f);
-      moved += before - this.heights[i];
-    }
-
-    // 파낸 모래의 절반은 골 옆으로 밀려 쌓인다 (넓게 퍼지도록)
-    const pile = moved * 0.55;
-    const wide = reach * 2.4;
-    const wSigma = reach * 1.25;
-    let wsum = 0;
-    for (let k = -Math.ceil(wide); k <= Math.ceil(wide); k++) {
-      const d = Math.abs(k);
-      if (d < reach * 1.1) continue;
-      wsum += Math.exp(-((d - reach * 1.1) ** 2) / (2 * wSigma * wSigma));
-    }
-    if (wsum > 0) {
-      for (let k = -Math.ceil(wide); k <= Math.ceil(wide); k++) {
-        const i = ci + k;
-        if (i < 0 || i >= COLS) continue;
-        const d = Math.abs(k);
-        if (d < reach * 1.1) continue;
-        const w = Math.exp(-((d - reach * 1.1) ** 2) / (2 * wSigma * wSigma)) / wsum;
-        this.heights[i] = Math.min(this.maxH, this.heights[i] + pile * w);
-      }
+      const next = Math.max(0, before - depth * f);
+      this.heights[i] = next;
+      moved += before - next;
+      this.strokeCols.add(i);
+      if (next <= b.h * 0.01) bottomed++;
     }
 
     this.digTotal += moved;
 
-    const n = 2 + Math.floor(Math.random() * 2);
-    for (let k = 0; k < n; k++) {
-      this.grains.push({
-        x: x + rand(-12, 12),
-        y: this.surfaceY(ci) + rand(-2, 5),
-        vx: rand(-42, 42),
-        vy: rand(-70, 5),
-        r: rand(0.9, 2.0),
-        life: 1,
-      });
-      this.grainsTotal++;
+    // 골이 바닥까지 닿았을 때의 연출 — 모래 쏟아짐 + 낮은 사르르 소리
+    if (bottomed > 0) {
+      if (!this.cutEver) { this.cutEver = true; }
+      this.slumpT = Math.max(this.slumpT, 1.6);
+      this.pourT = Math.max(this.pourT, 0.9);
+      for (let k = 0; k < 5; k++) {
+        this.grains.push({
+          x: x + rand(-6, 6),
+          y: this.surfaceY(ci) + rand(-2, 4),
+          vx: rand(-18, 18),
+          vy: rand(-20, 40),
+          r: rand(0.8, 1.7),
+          life: 1,
+          fall: 1,
+        });
+        this.grainsTotal++;
+      }
+      if (this.t - this.cutSoundAt > 0.35) {
+        this.cutSoundAt = this.t;
+        if (!this.idle) {
+          if (this.audio?.sandPour) this.audio.sandPour(1);
+          else this.audio?.sandCarve();
+          this.haptic?.('cut');
+        }
+        emit(this, 'cut', { x, y, power: clamp(0.5 + under * 0.5, 0, 1) });
+      }
+    } else {
+      if (this.t - (this.lastDigWord || 0) > 0.13) {
+        this.lastDigWord = this.t;
+        emit(this, 'dig', { x, y, power: clamp(0.45 + under * 0.5, 0, 1) });
+      }
+      const n = 2 + Math.floor(Math.random() * 2);
+      for (let k = 0; k < n; k++) {
+        this.grains.push({
+          x: x + rand(-10, 10),
+          y: this.surfaceY(ci) + rand(-2, 5),
+          vx: rand(-40, 40),
+          vy: rand(-66, 5),
+          r: rand(0.9, 2.0),
+          life: 1,
+        });
+        this.grainsTotal++;
+      }
     }
-    if (this.grains.length > 80) this.grains.splice(0, this.grains.length - 80);
+    if (this.grains.length > 110) this.grains.splice(0, this.grains.length - 110);
+
+    // 이번 세션 최대 관통 비율 — 그은 열 중 가장 깊이 내려간 비율
+    let minH = Infinity;
+    for (const c of this.strokeCols) minH = Math.min(minH, this.heights[c]);
+    if (Number.isFinite(minH) && this.baseH > 0) {
+      const ratio = clamp((this.baseH - minH) / this.baseH, 0, 1);
+      if (ratio > this.cutThrough) this.cutThrough = ratio;
+    }
   }
 
   reset() {
@@ -245,24 +309,58 @@ export class Sand {
     if (!this.heights.length) return;
     const b = this.bed;
 
-    // 안식각 — 경사가 급한 곳의 모래가 이웃으로 흘러내린다
+    // 골(바닥까지 판 자리) 옆인지 — 이웃 열이 바닥에 닿았는지로 본다
+    const floorEps = b.h * 0.02;
+    const voidCol = this._voidCol || (this._voidCol = new Uint8Array(COLS));
+    for (let i = 0; i < COLS; i++) voidCol[i] = this.heights[i] <= floorEps ? 1 : 0;
+    const nearVoid = (i) => voidCol[i] || (i > 0 && voidCol[i - 1]) || (i < COLS - 1 && voidCol[i + 1]);
+
+    // 안식각 — 경사가 급한 곳의 모래가 이웃으로 흘러내린다.
+    // 골 옆 벽은 젖은 모래처럼 응집력으로 버티고, 아주 조금씩만 무너진다.
     const slope = b.h * 0.0065;
+    const hold = b.h * 0.075;
     for (let pass = 0; pass < 3; pass++) {
       for (let i = 0; i < COLS - 1; i++) {
         const d = this.heights[i] - this.heights[i + 1];
-        if (Math.abs(d) > slope) {
-          const tr = (Math.abs(d) - slope) * 0.24;
+        const wall = nearVoid(i) || nearVoid(i + 1);
+        const allow = wall ? hold : slope;
+        if (Math.abs(d) > allow) {
+          const tr = (Math.abs(d) - allow) * (wall ? 0.014 : 0.24);
           if (d > 0) { this.heights[i] -= tr; this.heights[i + 1] += tr; }
           else { this.heights[i] += tr; this.heights[i + 1] -= tr; }
         }
       }
     }
 
-    // 아주 약한 확산 — 뾰족한 자국이 남지 않도록
-    const keep = [];
-    for (let i = 0; i < COLS; i++) keep.push(this.heights[i]);
+    // 아주 약한 확산 — 골 옆은 건드리지 않는다(관통한 틈이 메워지지 않게)
+    const keep = this._keep || (this._keep = new Float32Array(COLS));
+    for (let i = 0; i < COLS; i++) keep[i] = this.heights[i];
     for (let i = 1; i < COLS - 1; i++) {
+      if (nearVoid(i)) { this.heights[i] = keep[i]; continue; }
       this.heights[i] = keep[i] * 0.988 + (keep[i - 1] + keep[i + 1]) * 0.006;
+    }
+
+    // 관통 직후 — 벽 위쪽이 사르르 무너져 내리며 입자가 떨어진다
+    if (this.slumpT > 0) {
+      this.slumpT = Math.max(0, this.slumpT - dt);
+      const bite = b.h * 0.055 * dt;
+      for (let i = 0; i < COLS; i++) {
+        if (this.heights[i] <= floorEps * 2) continue;
+        const leftVoid = i > 0 && voidCol[i - 1];
+        const rightVoid = i < COLS - 1 && voidCol[i + 1];
+        if (!leftVoid && !rightVoid) continue;
+        const take = Math.min(bite, this.heights[i] - floorEps * 2);
+        this.heights[i] -= take;
+        if (Math.random() < 0.08) {
+          this.grains.push({
+            x: b.x0 + (i / (COLS - 1)) * b.w + rand(-2, 2),
+            y: this.surfaceY(i) + rand(-1, 2),
+            vx: rand(-14, 14), vy: rand(-6, 20),
+            r: rand(0.7, 1.5), life: 1, fall: 1,
+          });
+          this.grainsTotal++;
+        }
+      }
     }
 
     for (const g of this.grains) {
@@ -274,7 +372,8 @@ export class Sand {
       const i = clamp(Math.round(((g.x - b.x0) / b.w) * (COLS - 1)), 0, COLS - 1);
       const sy = this.surfaceY(i);
       if (g.y >= sy && g.vy > 0) {
-        this.heights[i] = Math.min(this.maxH, this.heights[i] + 0.03);
+        // 바닥까지 파인 골로 떨어진 모래는 틈을 메우지 않고 아래로 흘러 사라진다
+        if (this.heights[i] > floorEps) this.heights[i] = Math.min(this.maxH, this.heights[i] + 0.03);
         g.life = 0;
       }
       g.life -= dt * 0.12;
@@ -282,8 +381,19 @@ export class Sand {
     this.grains = this.grains.filter((g) => g.life > 0);
 
     let maxDip = 0;
-    for (let i = 0; i < COLS; i++) maxDip = Math.max(maxDip, this.baseH - this.heights[i]);
+    let cutCols = 0;
+    let pieces = 0;
+    let inPiece = false;
+    for (let i = 0; i < COLS; i++) {
+      maxDip = Math.max(maxDip, this.baseH - this.heights[i]);
+      const solid = this.heights[i] > floorEps;
+      if (!solid) cutCols++;
+      if (solid && !inPiece) { pieces++; inPiece = true; }
+      else if (!solid) inPiece = false;
+    }
     this.carve = Math.max(0, maxDip);
+    this.cutCols = cutCols;
+    this.splitCount = pieces;
   }
 
   /* ── 렌더 ───────────────────────────────────────── */
@@ -412,14 +522,14 @@ export class Sand {
       ctx.stroke();
     }
 
-    // 능선에 돌는 빛
+    // 능선에 돌는 빛 — 눈(雪)처럼 보이지 않도록 순백 대신 따뜻한 모래빛
     ctx.beginPath();
     for (let i = 0; i < COLS; i++) {
       const x = b.x0 + (i / (COLS - 1)) * b.w;
       const y = this.surfaceY(i) - 1.5;
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+    ctx.strokeStyle = rgba(T.s1, 0.34);
     ctx.lineWidth = 3;
     ctx.stroke();
 
@@ -431,9 +541,9 @@ export class Sand {
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     const lineG = ctx.createLinearGradient(b.x0, 0, b.x1, 0);
-    lineG.addColorStop(0, 'rgba(255,255,255,0.42)');
-    lineG.addColorStop(0.5, 'rgba(255,255,255,0.95)');
-    lineG.addColorStop(1, 'rgba(255,255,255,0.42)');
+    lineG.addColorStop(0, rgba(T.s1, 0.55));
+    lineG.addColorStop(0.5, rgba(shade(T.s1, 0.25), 0.92));
+    lineG.addColorStop(1, rgba(T.s1, 0.55));
     ctx.strokeStyle = lineG;
     ctx.lineWidth = 1.7;
     ctx.stroke();
@@ -491,6 +601,10 @@ export class Sand {
       theme: this.themeInfo.id,
       cols: COLS,
       maxDepth: +this.carve.toFixed(2),
+      heights: this.heights.map((v) => +(v / (this.bed ? this.bed.h : 1)).toFixed(3)),
+      cutThrough: +this.cutThrough.toFixed(2),
+      splitCount: this.splitCount,
+      cutCols: this.cutCols,
       maxHeight: +max.toFixed(1),
       minHeight: +minH.toFixed(1),
       surfaceTop: +(this.bed ? this.bed.floorY - max : 0).toFixed(1),

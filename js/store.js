@@ -7,6 +7,36 @@ export const TOY_IDS = [
   'slime', 'popit', 'soap', 'bubble', 'sand', 'jelly',
 ];
 
+/* v1.3.5까지는 테마를 숫자 인덱스로 저장했다. v1.3.6부터는 디자인 id로 저장한다.
+   아래는 그때의 4색 테마 id 순서를 그대로 박아 둔 이전 기록이다(순서를 바꾸지 말 것). */
+export const LEGACY_THEME_IDS = {
+  squishy: ['peach', 'mint', 'bear', 'straw'],
+  wax: ['grapefruit', 'aurora', 'cherry', 'starlight'],
+  keycap: ['pastel'],
+  slime: ['mint', 'grape', 'peach', 'soda'],
+  popit: ['peach', 'mint', 'lilac', 'butter'],
+  soap: ['milk', 'lavender', 'mint', 'peach'],
+  bubble: ['clear', 'mint', 'pink', 'lilac'],
+  sand: ['beige', 'rose', 'mint', 'lilac'],
+  jelly: ['strawberry', 'grape', 'lemon', 'soda'],
+};
+
+function defaultThemeId(id) {
+  const list = LEGACY_THEME_IDS[id];
+  return (list && list[0]) || null;
+}
+
+/* 숫자 인덱스 → id, id → 그대로. 모르는 값은 첫 디자인으로. */
+export function migrateThemeValue(id, value) {
+  const list = LEGACY_THEME_IDS[id] || [];
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const i = ((Math.trunc(value) % list.length) + list.length) % list.length;
+    return list[i] || null;
+  }
+  if (typeof value === 'string' && value) return value;
+  return defaultThemeId(id);
+}
+
 function defaults() {
   const stats = {};
   for (const id of TOY_IDS) stats[id] = { touches: 0, plays: 0, last: 0 };
@@ -17,8 +47,8 @@ function defaults() {
     stats,
     recent: [],
     theme: {
-      squishy: 0, wax: 0, keycap: 0,
-      slime: 0, popit: 0, soap: 0, bubble: 0, sand: 0, jelly: 0,
+      squishy: 'peach', wax: 'grapefruit', keycap: 'pastel',
+      slime: 'mint', popit: 'peach', soap: 'milk', bubble: 'clear', sand: 'beige', jelly: 'strawberry',
     },
     keycapSwitch: 'blue',
     createdAt: Date.now(),
@@ -54,7 +84,7 @@ function merge(base, saved) {
         .map((r) => ({ id: r.id, at: Number(r.at) || 0 }))
     : [];
   out.theme = { ...base.theme, ...(saved.theme && typeof saved.theme === 'object' ? saved.theme : {}) };
-  for (const k of Object.keys(out.theme)) out.theme[k] = Math.max(0, Number(out.theme[k]) || 0);
+  for (const k of Object.keys(out.theme)) out.theme[k] = migrateThemeValue(k, out.theme[k]);
   out.keycapSwitch = ['blue', 'red', 'brown', 'topre'].includes(saved.keycapSwitch) ? saved.keycapSwitch : 'blue';
   out.createdAt = Number(saved.createdAt) || base.createdAt;
   return out;
@@ -118,10 +148,12 @@ export const store = {
     this.save('stats');
   },
 
-  setTheme(id, index) {
-    this.state.theme[id] = index;
+  setTheme(id, themeId) {
+    this.state.theme[id] = String(themeId);
     this.save('theme');
   },
+
+  getTheme(id) { return this.state.theme[id] || defaultThemeId(id); },
 
   setKeycapSwitch(name) {
     this.state.keycapSwitch = name;

@@ -4,6 +4,7 @@ import {
   roundRect, softShadow, rgba, shade, clamp,
   createLayer, resizeLayer, ART,
 } from '../draw.js';
+import { emit } from './act.js';
 
 const TAU = Math.PI * 2;
 
@@ -64,11 +65,50 @@ const KEY_COLORS = [
 ];
 const GLYPHS = ['♥', '★', '☾', '✿', '☁', '✦'];
 
+/* v1.3.6 — 키캡 디자인(색 조합) 7종. 기존 파스텔 6색을 그대로 1번으로 두고 이름 붙은 디자인을 더한다.
+   각 디자인은 키캡에 번갈아 칠하는 두 가지 팔레트를 가진다. */
+const PAL = (base, light, dark, ink) => ({ base, light, dark, ink });
+const CREAM = PAL('#fff3e0', '#fffdf8', '#efdcc2', '#9d8258');
+export const KEYCAP_THEMES = [
+  {
+    id: 'pastel', name: '파스텔 팝', swatch: 'linear-gradient(140deg,#ffd3e0,#d9d0ff 40%,#c9efe3 72%,#ffe7bd)',
+    colors: KEY_COLORS,
+  },
+  {
+    id: 'fishbread', name: '붕어빵', swatch: 'linear-gradient(150deg,#fff6e2,#dfb273)',
+    colors: [PAL('#f7d9a4', '#fff6e2', '#dfb273', '#97703a'), PAL('#f0c887', '#fff2d8', '#d6a75f', '#8a6530')],
+  },
+  {
+    id: 'paw', name: '고양이 발바닥', swatch: 'linear-gradient(150deg,#fff2f7,#eda3bd)',
+    colors: [PAL('#ffcfe0', '#fff2f7', '#eda3bd', '#a85478'), CREAM],
+  },
+  {
+    id: 'melon', name: '수박', swatch: 'linear-gradient(150deg,#eafbdd,#8ecb74 55%,#ffb3c2)',
+    colors: [PAL('#a9d98a', '#effbe0', '#7db35e', '#4f7a39'), PAL('#ffb3c2', '#fff0f4', '#ea8a9e', '#a85268')],
+  },
+  {
+    id: 'milk', name: '우유', swatch: 'linear-gradient(150deg,#ffffff,#f0e6d6)',
+    colors: [CREAM, PAL('#ffffff', '#ffffff', '#efe6d8', '#a3937c')],
+  },
+  {
+    id: 'ocean', name: '바다', swatch: 'linear-gradient(150deg,#eef9ff,#7fc3e8)',
+    colors: [PAL('#bfe6fa', '#f2fbff', '#8fc7e6', '#4b7f9e'), PAL('#a8ead9', '#eefdf8', '#77cab6', '#3f7f6e')],
+  },
+  {
+    id: 'night', name: '별밤', swatch: 'linear-gradient(150deg,#efeaff,#7f74c9)',
+    colors: [PAL('#cfc6f5', '#f4f0ff', '#a99ce6', '#61538f'), PAL('#ffe9b8', '#fffaea', '#e6cd8a', '#8f7430')],
+  },
+];
+
 export class Keycap {
-  constructor({ audio = null, haptic = null, switchType = 'blue' } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, switchType = 'blue', theme = 0 } = {}) {
     this.type = 'keycap';
     this.audio = audio;
     this.haptic = haptic;
+    this.onAction = onAction;
+    this.themes = KEYCAP_THEMES;
+    this.themePanelLabel = '키캡 디자인';
+    this.theme = ((theme % KEYCAP_THEMES.length) + KEYCAP_THEMES.length) % KEYCAP_THEMES.length;
     this.switchType = SWITCHES.some((s) => s.id === switchType) ? switchType : 'blue';
     this.travel = this.profile.travel;
     this.keys = [];
@@ -112,6 +152,26 @@ export class Keycap {
   }
   get switchInfo() { return SWITCHES.find((s) => s.id === this.switchType); }
   get profile() { return SWITCH_PROFILES[this.switchType] || DEFAULT_PROFILE; }
+  get themeInfo() { return KEYCAP_THEMES[this.theme]; }
+
+  /** index 또는 테마 객체를 받아 키캡 색을 다시 칠한다 */
+  setTheme(v) {
+    const idx = typeof v === 'number'
+      ? ((v % KEYCAP_THEMES.length) + KEYCAP_THEMES.length) % KEYCAP_THEMES.length
+      : KEYCAP_THEMES.findIndex((t) => t.id === v);
+    this.theme = idx < 0 ? 0 : idx;
+    this._paintThemeColors();
+    this._artKey = '';   // 색이 바뀌면 정적 아트를 다시 굽는다
+  }
+
+  _palette(i) {
+    const colors = (this.themeInfo && this.themeInfo.colors) || KEY_COLORS;
+    return colors[i % colors.length];
+  }
+
+  _paintThemeColors() {
+    for (const k of this.keys) k.color = this._palette(k.i);
+  }
 
   /* 선택 즉시 미리 듣기 — 사운드가 꺼져 있으면 keyDown/keyUp 이 스스로 조용히 넘어간다 */
   preview() {
@@ -156,7 +216,7 @@ export class Keycap {
           v: prev ? prev.v : 0,
           held: false,
           downPlayed: false,
-          color: KEY_COLORS[i % KEY_COLORS.length],
+          color: this._palette(i),
           glyph: GLYPHS[i % GLYPHS.length],
           glow: 0,
         });
@@ -211,6 +271,10 @@ export class Keycap {
     // 스위치별 진동 — app.js 의 VIB 에 keytap-blue/red/brown/topre 패턴이 있다
     this.lastHaptic = `keytap-${this.switchType}`;
     this.haptic?.(this.lastHaptic);
+    this.onAction?.('keydown', {
+      x: k.x + k.w / 2, y: k.y + k.h / 2,
+      switch: this.switchType, power: 0.8,
+    });
     this._cyc = {
       type: this.switchType, t0: this.t, releaseT: null,
       maxPress: 0, bottomMs: null, releaseMs: null, settleMs: null, rebound: 0,
@@ -226,6 +290,7 @@ export class Keycap {
       this.audio?.keyDown(this.switchType);
     }
     this.audio?.keyUp(this.switchType);
+    this.onAction?.('keyup', { x: k.x + k.w / 2, y: k.y + k.h / 2, power: 0.4 });
     if (this._cyc && this._cycKey === k) {
       this._cyc.releaseT = this.t;
       this._cyc.releaseMs = (this.t - this._cyc.t0) * 1000;
@@ -387,7 +452,7 @@ export class Keycap {
     if (!plate || !this.keys.length) return;
     const k0 = this.keys[0];
     // 스위치를 캐시 키에 포함 — 스위치를 바꾸면 판 액센트가 다시 그려진다
-    const key = `${ART.variant}|${this.switchType}|${Math.round(this.w)}x${Math.round(this.h)}|${Math.round(k0.w)}x${Math.round(k0.h)}`;
+    const key = `${ART.variant}|${this.switchType}|${this.themeInfo.id}|${Math.round(this.w)}x${Math.round(this.h)}|${Math.round(k0.w)}x${Math.round(k0.h)}`;
     if (key === this._artKey && this.capLayers) return;
     this._artKey = key;
     const accent = (this.switchInfo && this.switchInfo.color) || '#c4b3f5';

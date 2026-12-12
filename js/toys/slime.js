@@ -1,6 +1,7 @@
 /* slime.js — 슬라임: 점성 유체 · 손끝을 따라 직접 늘어나는 몸통 · 표면장력 복원 */
 
 import { closedSpline, softShadow, rgba, mix, clamp, rand } from '../draw.js';
+import { emit } from './act.js';
 
 export const SLIME_THEMES = [
   {
@@ -18,6 +19,19 @@ export const SLIME_THEMES = [
   {
     id: 'soda', name: '소다 젤', swatch: 'linear-gradient(150deg,#f0f8ff,#94c8f7)',
     c1: '#f8fcff', c2: '#cfe6ff', c3: '#8ec4f6', deep: '#4f88c9', glow: '#eff8ff',
+  },
+  /* v1.3.6 — 이름 붙은 디자인 */
+  {
+    id: 'pearl', name: '진주', swatch: 'linear-gradient(150deg,#fffdfe,#d8c7e0)',
+    c1: '#fffdfe', c2: '#f1e9f5', c3: '#d8c7e0', deep: '#a78fb8', glow: '#fdf6ff', gloss: 1.25,
+  },
+  {
+    id: 'grapejelly', name: '포도젤리', swatch: 'linear-gradient(150deg,#faf4ff,#a678e8)',
+    c1: '#fbf6ff', c2: '#dcc0ff', c3: '#a678e8', deep: '#6f45b8', glow: '#f6ecff', gloss: 1.1,
+  },
+  {
+    id: 'milktea', name: '밀크티', swatch: 'linear-gradient(150deg,#fff9f2,#c9a077)',
+    c1: '#fffaf4', c2: '#ecd6bd', c3: '#c9a077', deep: '#96724c', glow: '#fff5e9', gloss: 0.9,
   },
 ];
 
@@ -44,12 +58,13 @@ const P = {
 };
 
 export class Slime {
-  constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, theme = 0, idle = false } = {}) {
     this.type = 'slime';
     this.themes = SLIME_THEMES;
     this.themePanelLabel = '슬라임 색';
     this.audio = audio;
     this.haptic = haptic;
+    this.onAction = onAction;
     this.idle = idle;
     this.theme = ((theme % SLIME_THEMES.length) + SLIME_THEMES.length) % SLIME_THEMES.length;
     this.t = 0;
@@ -184,6 +199,7 @@ export class Slime {
     });
     this.pressCount++;
     if (!this.idle) { this.audio?.slimePull(); this.haptic?.('press'); }
+    emit(this, 'press', { x, y, power: 0.7 });
     return true;
   }
 
@@ -216,6 +232,10 @@ export class Slime {
       this.pullAcc = 0;
       this.lastPullSfx = this.t;
       if (!this.idle) { this.audio?.slimePull(); this.haptic?.('drag'); }
+      if (this.t - (this.lastPullWord || 0) > 0.16) {
+        this.lastPullWord = this.t;
+        emit(this, 'pull', { x, y, power: 0.8 });
+      }
     }
     return true;
   }
@@ -278,6 +298,7 @@ export class Slime {
     // 몸통이 툭 튕겨 돌아가지 않게 아주 약한 반동만
     this._recoil(0.22);
     if (!this.idle) { this.audio?.slimeSnap(); this.haptic?.('snap'); }
+    emit(this, 'snap', { x: this.cx + (p ? p.x : 0), y: this.cy + (p ? p.y : 0), power: 1 });
   }
 
   reset() {

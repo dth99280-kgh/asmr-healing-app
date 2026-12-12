@@ -10,6 +10,42 @@ import { Bubblewrap } from './bubble.js';
 import { Sand } from './sand.js';
 import { Jelly } from './jelly.js';
 
+import { SQUISHY_THEMES } from './squishy.js';
+import { WAX_THEMES } from './wax.js';
+import { KEYCAP_THEMES } from './keycap.js';
+import { SLIME_THEMES } from './slime.js';
+import { POPIT_THEMES } from './popit.js';
+import { SOAP_THEMES } from './soap.js';
+import { BUBBLE_THEMES } from './bubble.js';
+import { SAND_THEMES } from './sand.js';
+import { JELLY_THEMES } from './jelly.js';
+
+/* 토이별 디자인 목록 — 바텀시트가 읽는다 */
+export const THEME_LISTS = {
+  squishy: SQUISHY_THEMES,
+  wax: WAX_THEMES,
+  keycap: KEYCAP_THEMES,
+  slime: SLIME_THEMES,
+  popit: POPIT_THEMES,
+  soap: SOAP_THEMES,
+  bubble: BUBBLE_THEMES,
+  sand: SAND_THEMES,
+  jelly: JELLY_THEMES,
+};
+
+export function themeList(id) { return THEME_LISTS[id] || []; }
+
+/** 디자인 id(또는 숫자 인덱스) → 그 토이의 배열 인덱스 */
+export function themeIndexOf(id, themeId) {
+  const list = themeList(id);
+  if (!list.length) return 0;
+  if (typeof themeId === 'number' && Number.isFinite(themeId)) {
+    return ((Math.trunc(themeId) % list.length) + list.length) % list.length;
+  }
+  const i = list.findIndex((t) => t.id === themeId);
+  return i < 0 ? 0 : i;
+}
+
 export const TOYS = [
   {
     id: 'squishy', name: '말랑이', tag: '쫀득 말랑', order: 1, ready: true,

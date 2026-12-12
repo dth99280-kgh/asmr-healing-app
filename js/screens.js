@@ -2,6 +2,7 @@
 
 import { store, TOY_IDS } from './store.js';
 import { TOYS, toyById } from './toys/index.js';
+import { toyBadge, isNewDesign, shortName } from './showcase.js';
 
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.2A4.1 4.1 0 0 1 12 7.6 4.1 4.1 0 0 1 19 10.8C19 15.6 12 20 12 20Z"/></svg>';
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
@@ -41,12 +42,16 @@ export function renderHome(root) {
   const favs = s.favorites.map((id) => toyById(id)).filter((t) => t && t.ready);
   const total = store.totals();
 
-  const quick = ready.map((t) => `
+  const quick = ready.map((t) => {
+    const b = toyBadge(t.id);
+    return `
     <button class="quick" data-open="${t.id}" aria-label="${t.name} 시작">
+      ${b ? `<span class="flag b-${b.toLowerCase()}">${b}</span>` : ''}
       <span class="qv" style="background:${t.accent}"></span>
       <span>${t.name}</span>
       <small>${t.tag}</small>
-    </button>`).join('');
+    </button>`;
+  }).join('');
 
   const recentHTML = recent.length
     ? `<div class="section">
@@ -130,12 +135,13 @@ export function renderSelect(root) {
     <div class="toy-grid stagger">
       ${toys.map((t) => {
         const st = s.stats[t.id];
+        const b = t.ready ? toyBadge(t.id) : null;
         return `<button class="toy-card ${t.ready ? '' : 'locked'} ${isFav(t.id) ? 'is-fav' : ''}"
-          data-${t.ready ? 'open' : 'locked'}="${t.id}" aria-label="${t.name}${t.ready ? ' 열기' : ' 준비 중'}">
+          data-${t.ready ? 'open' : 'locked'}="${t.id}" aria-label="${t.name}${t.ready ? ' 열기' : ' 준비 중'}${b ? ` · ${b}` : ''}">
           ${t.ready ? '<span class="badge-new">바로 플레이</span>' : '<span class="badge-soon">2차 업데이트</span>'}
           <span class="fav-mark">${HEART}</span>
           ${art(t.id, 'toy-art')}
-          <span class="toy-name">${t.name}</span>
+          <span class="toy-name">${t.name}${b ? `<span class="flag b-${b.toLowerCase()}">${b}</span>` : ''}</span>
           <span class="toy-desc">${t.desc}</span>
           ${t.ready ? `<span class="toy-stat">${nf(st.touches)}회 만짐 · ${nf(st.plays)}회 플레이</span>`
             : '<span class="toy-stat">다음 업데이트에서 만나요</span>'}
@@ -295,7 +301,7 @@ export function renderSettings(root) {
     </div>
 
     <div class="about">
-      <b>몽글꾹 v1.3.5</b> · 9종 · 무료 · 로그인 없이<br>
+      <b>몽글꾹 v1.3.6</b> · 9종 · 무료 · 로그인 없이<br>
       기록은 이 기기에만 저장되고, 오프라인에서도 동작해요.<br>
       <span style="opacity:.8">소리를 들으며 천천히 숨을 골라보세요.</span>
     </div>

@@ -4,6 +4,7 @@ import {
   softShadow, rgba, clamp, rand, mix,
   createLayer, resizeLayer, ellipseGrad, grainTile, grainOver, ART,
 } from '../draw.js';
+import { emit } from './act.js';
 
 export const WAX_THEMES = [
   {
@@ -30,6 +31,25 @@ export const WAX_THEMES = [
     glitter: ['#fff5c2', '#ffffff', '#dcd4ff', '#ffe9a8'],
     core: ['#fffdf2', '#d8ccff', '#9d8cf5'], spark: '#fff0b8',
   },
+  /* v1.3.6 — 이름 붙은 디자인 */
+  {
+    id: 'greenapple', name: '청사과', swatch: 'linear-gradient(150deg,#f2ffe6,#88cc6a)',
+    shell: ['#eefbe0', '#c9efb4', '#88cc6a'], deep: '#5aa544',
+    glitter: ['#fffef0', '#d8f7c4', '#ffffff', '#f0ffdd'],
+    core: ['#ffffff', '#d6f5c2', '#8ad46a'], spark: '#f2ffcc', gloss: 1.1,
+  },
+  {
+    id: 'rainbow', name: '레인보우', swatch: 'linear-gradient(120deg,#ffd6e6,#ffeaa8 35%,#cfe6ff 68%,#d6f7ea)',
+    shell: ['#ffeaf3', '#e2ecff', '#bfe6dc'], deep: '#8bb6d6',
+    glitter: ['#ffd9e6', '#fff2b8', '#cfe6ff', '#d6f7ea'],
+    core: ['#fff6fb', '#ddf0ff', '#b7e8dc'], spark: '#ffe9a8', gloss: 1.3,
+  },
+  {
+    id: 'choco', name: '두쫀쿠 초코', swatch: 'linear-gradient(150deg,#f6e3d0,#a9784f)',
+    shell: ['#f6e3d0', '#e2bd99', '#a9784f'], deep: '#7d5433',
+    glitter: ['#fff4dd', '#f0d2a8', '#ffe9c4', '#ffffff'],
+    core: ['#fff6e8', '#e8c9a6', '#a97a52'], spark: '#ffdca8', gloss: 0.85,
+  },
 ];
 
 const TAU = Math.PI * 2;
@@ -48,12 +68,13 @@ const WAX_STYLE = {
 };
 
 export class Wax {
-  constructor({ audio = null, haptic = null, theme = 0 } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, theme = 0 } = {}) {
     this.type = 'wax';
     this.themes = WAX_THEMES;
     this.themePanelLabel = '왁스 색';
     this.audio = audio;
     this.haptic = haptic;
+    this.onAction = onAction;
     this.theme = theme % WAX_THEMES.length;
     this.t = 0;
     this.R = 100;
@@ -155,6 +176,7 @@ export class Wax {
     this.haptic?.(this.damage > 0.6 ? 'crackHard' : 'crack');
     this.shake = Math.min(1, this.shake + 0.25);
     this._burst(lx, ly, 5 + Math.floor(this.damage * 8));
+    emit(this, 'crack', { x, y, power: 0.5 + this.damage * 0.5 });
 
     if (this.damage >= 1) this.shatter();
     return true;
@@ -173,6 +195,7 @@ export class Wax {
       this.audio?.waxScrape();
       this.damage = Math.min(1, this.damage + 0.03);
       this._burst(lx, ly, 2);
+      emit(this, 'rub', { x, y, power: 0.4 });
       if (this.damage >= 1) this.shatter();
     }
     return true;
@@ -281,6 +304,7 @@ export class Wax {
 
     this.audio?.waxShatter();
     this.haptic?.('shatter');
+    emit(this, 'burst', { x: this.cx, y: this.cy, power: 1 });
     this.shake = 1;
   }
 

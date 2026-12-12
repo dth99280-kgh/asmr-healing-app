@@ -4,8 +4,9 @@ import { store } from './store.js';
 import { audio } from './audio.js';
 import { ART } from './draw.js';
 import { drawStage, stageInfo } from './stage.js';
-import { TOYS, toyById, createToy } from './toys/index.js';
+import { TOYS, toyById, createToy, themeList, themeIndexOf } from './toys/index.js';
 import { SWITCHES } from './toys/keycap.js';
+import { isNewDesign, shortName } from './showcase.js';
 import * as screens from './screens.js';
 
 /* ── 오류 수집 (검증용) ───────────────────────────────── */
@@ -35,6 +36,7 @@ const VIB = {
   snap: [10, 22, 14],
   slice: 5,
   carve: 4,
+  cut: [8, 26, 12],   // 모래 관통 — 낮고 긴 사르르
   jelly: 9,
 };
 
@@ -51,24 +53,47 @@ const COMBO_WINDOW = 350;      // 이 안에 다음 입력이 오면 콤보 +1
 const COMBO_RESET = 1000;      // 이만큼 입력이 없으면 0으로 리셋
 const FX_MAX = 12;             // 동시에 떠 있는 의성어 최대 개수
 
-const ONO_WORDS = {
-  squishy: ['말랑', '꾹'],
-  wax: ['아그작', '우득', '콰직'],
-  keycap: { blue: '짤깍', red: '서걱', brown: '도각', topre: '보글' },
-  slime: ['쭈욱', '말랑'],
-  popit: ['톡'],
-  soap: ['사각', '쓱'],
-  bubble: ['뽁', '톡톡'],
-  sand: ['사르르', '사삭'],
-  jelly: ['탱글'],
+/* ── v1.3.6: 행동에 맞는 의성어 ───────────────────────────
+   토이가 올려보낸 행동(kind)에 붙은 단어만 쓴다. 한 행동 안의 동의어만 랜덤. */
+const ACTION_WORDS = {
+  squishy: { press: ['말랑'], pull: ['쭈욱'], hold: ['꾹'], release: ['말랑'] },
+  slime: { press: ['말랑'], pull: ['쭈욱'], snap: ['뚝'] },
+  wax: { crack: ['아그작'], rub: ['우득'], burst: ['콰직'] },
+  keycap: {
+    keydown: { blue: '짤깍', red: '서걱', brown: '도각', topre: '보글' },
+    keyup: ['톡'],
+  },
+  popit: { pop: ['톡'], newboard: ['톡톡'] },
+  soap: { slice: ['사각'], sliceEnd: ['쓱'] },
+  bubble: { pop: ['뽁'], pop3: ['톡톡'] },
+  sand: { dig: ['사삭'], cut: ['사르르'] },
+  jelly: { press: ['탱글'], wobble: ['말랑'] },
 };
 
-/* 키캡은 스위치에 따라 다른 의성어 */
-function onoWord(toy) {
-  const entry = ONO_WORDS[toy && toy.type];
+/* 콤보는 이산 행동에서만 +1 — 늘리기·끌기의 move 샘플로는 오르지 않는다 */
+const COMBO_ACTIONS = new Set([
+  'press', 'keydown', 'pop', 'pop3', 'crack', 'slice', 'burst', 'snap', 'cut', 'newboard',
+]);
+
+/* 같은 행동이 연달아 올 때 글자가 너무 자주 뜨지 않도록 */
+const FX_GAP = {
+  pull: 170, dig: 140, rub: 150, slice: 110, sliceEnd: 160, cut: 320,
+  pop: 28, pop3: 28, keydown: 35, keyup: 35, press: 40, release: 50,
+  hold: 500, wobble: 180, newboard: 300, crack: 30, burst: 300, snap: 300,
+};
+
+function wordFor(type, action, info = {}) {
+  const table = ACTION_WORDS[type];
+  if (!table) return '';
+  let entry = table[action];
+  if (!entry && (action === undefined || action === null)) entry = table.press;
   if (!entry) return '';
   if (Array.isArray(entry)) return entry[(Math.random() * entry.length) | 0] || '';
-  return entry[toy.switchType] || entry.blue || '';
+  if (typeof entry === 'object') {
+    const sw = info.switch || (info.toy && info.toy.switchType) || 'blue';
+    return entry[sw] || entry.blue || '';
+  }
+  return '';
 }
 
 /* 의성어 DOM — 풀에서 재사용하고 CSS 애니메이션에만 맡긴다 (매 프레임 생성 없음) */
@@ -103,7 +128,7 @@ const FX = {
     if (FX.pool.length < FX_MAX && !FX.pool.includes(node)) FX.pool.push(node);
   },
 
-  spawn(el, x, y, word, comboN) {
+  spawn(el, x, y, word, comboN, power = 0.6) {
     if (!word || !el || !el.parentElement) return null;
     const host = el.parentElement;
     const layer = this.layerFor(host);
@@ -126,12 +151,14 @@ const FX = {
     if (node.parentElement !== layer) layer.appendChild(node);
     node.textContent = word;
 
-    // 콤보가 오를수록 글자가 살짝 커진다
-    const s = 1 + Math.min(0.34, Math.max(0, comboN - 1) * 0.035);
+    // 콤보가 오를수록 커지고, 행동이 강할수록 조금 더 크고 진하게
+    const pw = Math.max(0, Math.min(1, power));
+    const s = 1 + Math.min(0.34, Math.max(0, comboN - 1) * 0.035) + pw * 0.26;
     const rot = (Math.random() * 16 - 8).toFixed(1);
     node.style.left = `${Math.round(px)}px`;
     node.style.top = `${Math.round(py)}px`;
     node.style.setProperty('--s', s.toFixed(2));
+    node.style.setProperty('--o', (0.72 + pw * 0.28).toFixed(2));
     node.style.setProperty('--rot', `${rot}deg`);
     node.classList.remove('go');
     void node.offsetWidth;
@@ -210,12 +237,33 @@ const combo = {
   },
 };
 
-/* 입력 1회 — 콤보 +1, 의성어 표시 */
-function comboHit(el, toy, x, y) {
-  const n = combo.hit();
-  const word = onoWord(toy);
-  if (word) FX.spawn(el, x, y, word, n);
-  return n;
+/* 입력 1회 보고 — 토이가 올린 행동으로 의성어·콤보를 처리한다 */
+let lastFxAt = {};
+let lastAction = null;
+let inputHost = null;       // 지금 입력이 들어온 캔버스
+let lastPt = { x: 0, y: 0 };
+
+function reportAction(toy, action, info = {}) {
+  if (!toy) return null;
+  const type = toy.type;
+  const isDiscrete = COMBO_ACTIONS.has(action);
+  const body = String(action || 'press');
+  const n = isDiscrete ? combo.hit() : combo.n;
+  const power = Math.max(0, Math.min(1, Number(info.power) || 0.6));
+  const word = wordFor(type, action, { ...info, toy });
+  lastAction = { type, action: body, word, n, power };
+
+  const now = performance.now();
+  const key = `${type}:${body}`;
+  const gap = FX_GAP[body] != null ? FX_GAP[body] : 80;
+  if (now - (lastFxAt[key] || 0) < gap) return lastAction;
+  lastFxAt[key] = now;
+
+  const host = inputHost && inputHost.isConnected ? inputHost : canvas;
+  const x = Number.isFinite(info.x) ? info.x : lastPt.x;
+  const y = Number.isFinite(info.y) ? info.y : lastPt.y;
+  if (word) FX.spawn(host, x, y, word, n, power);
+  return lastAction;
 }
 
 /* 잔상은 애니메이션이 끝나면 바로 지운다 */
@@ -255,6 +303,7 @@ function bindToyInput(el, getToy, { onHit = null } = {}) {
       audio.unlock();
       for (const t of e.changedTouches) {
         const p = pos(t);
+        inputHost = el; lastPt = p;
         if (toy.pointerDown(t.identifier, p.x, p.y)) {
           active.add(t.identifier);
           if (onHit) onHit(p.x, p.y);
@@ -269,6 +318,7 @@ function bindToyInput(el, getToy, { onHit = null } = {}) {
       for (const t of e.changedTouches) {
         if (!active.has(t.identifier)) continue;
         const p = pos(t);
+        inputHost = el; lastPt = p;
         toy.pointerMove(t.identifier, p.x, p.y);
       }
     }, { passive: false });
@@ -295,6 +345,7 @@ function bindToyInput(el, getToy, { onHit = null } = {}) {
     audio.unlock();
     try { el.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
     const p = pos(e);
+    inputHost = el; lastPt = p;
     if (toy.pointerDown(e.pointerId, p.x, p.y)) {
       active.add(e.pointerId);
       if (onHit) onHit(p.x, p.y);
@@ -306,6 +357,7 @@ function bindToyInput(el, getToy, { onHit = null } = {}) {
     if (!toy || !active.has(e.pointerId)) return;
     e.preventDefault();
     const p = pos(e);
+    inputHost = el; lastPt = p;
     toy.pointerMove(e.pointerId, p.x, p.y);
   });
   const end = (e) => {
@@ -430,7 +482,8 @@ function go(name, { force = false, from = null } = {}) {
 function mountHero() {
   const c = document.getElementById('hero-canvas');
   if (!c) return;
-  if (!heroToy) heroToy = createToy('squishy', { audio, haptic, theme: 0 });
+  if (!heroToy) heroToy = createToy('squishy', { audio, haptic, theme: 0,
+    onAction: (kind, info) => reportAction(heroToy, kind, info) });
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const rect = c.getBoundingClientRect();
   const w = Math.max(60, rect.width), h = Math.max(60, rect.height);
@@ -441,7 +494,7 @@ function mountHero() {
   heroToy.resize(w, h);
 
   bindToyInput(c, () => heroToy, {
-    onHit: (x, y) => { comboHit(c, heroToy, x, y); manageLoop(); },
+    onHit: (x, y) => { lastPt = { x, y }; manageLoop(); },
   });
   manageLoop();
 }
@@ -461,13 +514,16 @@ function openToy(id, { silent = false } = {}) {
 
 function mountPlay(meta) {
   playId = meta.id;
+  const themeId = store.getTheme(meta.id);
   playToy = createToy(meta.id, {
     audio,
     haptic,
-    theme: store.state.theme[meta.id] || 0,
+    theme: themeIndexOf(meta.id, themeId),
     switchType: store.state.keycapSwitch,
+    onAction: (kind, info) => reportAction(playToy, kind, info),
   });
   if (!playToy) return;
+  closeDesignSheet({ silent: true });
 
   $('#play-name').textContent = meta.name;
   $('#play-tag').textContent = meta.tag;
@@ -510,6 +566,7 @@ function mountPlay(meta) {
 function closePlay({ fromHistory = false } = {}) {
   if (!playOpen) return;
   playOpen = false;
+  closeDesignSheet({ silent: true });
   playEl.classList.remove('is-open');
   playEl.setAttribute('aria-hidden', 'true');
   if (playToy) { playToy.cancelAll?.(); playToy = null; }
@@ -556,7 +613,6 @@ bindToyInput(canvas, () => (playOpen ? playToy : null), {
   onHit: (x, y) => {
     if (playId) store.touch(playId);
     hintEl.classList.add('gone');
-    comboHit(canvas, playToy, x, y);
   },
 });
 
@@ -699,12 +755,29 @@ function tick(t) {
   }
 }
 
-/* ── 플레이 하단 컨트롤 ───────────────────────────────── */
+/* ── 플레이 하단 컨트롤 — 디자인 바텀시트 (v1.3.6) ───── */
+function currentDesign() {
+  const list = themeList(playId);
+  const i = themeIndexOf(playId, store.getTheme(playId));
+  return { list, index: i, theme: list[i] || null };
+}
+
+function designRowHTML(t) {
+  if (!t) return '';
+  const label = playToy.themePanelLabel || '재질 · 색상';
+  return `<button class="design-row" id="design-open" data-design-open
+      aria-haspopup="dialog" aria-expanded="${sheetOpen}" aria-label="디자인 고르기, 지금 ${shortName(t.name)}">
+      <span class="dc-swatch" style="background:${t.swatch}" aria-hidden="true"></span>
+      <span class="dc-meta"><em>${label}</em><b>${shortName(t.name)}</b></span>
+      <span class="dc-caret" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></span>
+    </button>`;
+}
+
 function buildControls() {
   if (!playToy) return;
-  const meta = toyById(playId);
   const sound = store.state.settings.sound;
   const vibe = store.state.settings.vibrate;
+  const { theme } = currentDesign();
 
   const toggles = `
     <div class="toggle-row">
@@ -728,29 +801,110 @@ function buildControls() {
           data-switch="${s.id}" aria-pressed="${s.id === playToy.switchType}">
           <i class="kd" style="${s.id === playToy.switchType ? `background:${s.color}` : ''}"></i>${s.name}</button>`).join('')}
       </div>
+      <div class="design-gap">${designRowHTML(theme)}</div>
       ${toggles}`;
-  } else if (Array.isArray(playToy.themes) && playToy.themes.length) {
-    const themes = playToy.themes;
-    const idx = playToy.theme || 0;
-    const cur = themes[idx % themes.length];
-    const label = playToy.themePanelLabel || '재질 · 색상';
-    body = `
-      <div class="panel-label"><span>${label}</span><em>${cur.name}</em></div>
-      <div class="theme-row">
-        ${themes.map((t, i) => `<button class="theme-btn ${i === idx ? 'is-on' : ''}" data-theme="${i}"
-          aria-pressed="${i === idx}">
-          <i class="sw" style="background:${t.swatch}"></i><span>${t.name.split(' ')[0]}</span></button>`).join('')}
-      </div>
+  } else {
+    body = `${designRowHTML(theme)}
       ${toggles}`;
   }
   playBottom.innerHTML = `<div class="panel">${body}</div>`;
 }
 
-function setTheme(i) {
+/* ── 디자인 바텀시트 ──────────────────────────────────── */
+let sheetOpen = false;
+
+function paintSheet() {
+  const grid = document.getElementById('design-grid');
+  const sub = document.getElementById('ds-sub');
+  if (!grid || !playId) return;
+  const list = themeList(playId);
+  const meta = toyById(playId);
+  const curId = store.getTheme(playId);
+  if (sub) sub.textContent = `${meta ? meta.name : ''} · ${list.length}가지 디자인`;
+  grid.innerHTML = list.map((t) => {
+    const on = t.id === curId;
+    const nw = isNewDesign(playId, t.id);
+    return `<button class="theme-btn ds-item ${on ? 'is-on' : ''} ${nw ? 'is-new' : ''}" data-theme="${t.id}"
+      role="option" aria-selected="${on}" aria-label="${t.name}${nw ? ' (새 디자인)' : ''}">
+      <i class="sw" style="background:${t.swatch}"></i>
+      <span class="ds-name">${shortName(t.name)}</span>
+      ${nw ? '<em class="ds-flag">NEW</em>' : ''}
+    </button>`;
+  }).join('');
+}
+
+function openDesignSheet() {
+  const sheet = document.getElementById('design-sheet');
+  const back = document.getElementById('design-back');
+  if (!sheet || !playId) return false;
+  paintSheet();
+  if (back) { back.hidden = false; back.classList.add('is-on'); }
+  void sheet.offsetWidth;
+  sheet.classList.add('is-open');
+  sheet.style.transform = '';
+  sheet.setAttribute('aria-hidden', 'false');
+  sheetOpen = true;
+  const btn = document.getElementById('design-open');
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  audio.uiTap();
+  haptic('soft');
+  return true;
+}
+
+function closeDesignSheet({ silent = false } = {}) {
+  const sheet = document.getElementById('design-sheet');
+  const back = document.getElementById('design-back');
+  if (!sheet) return;
+  sheet.classList.remove('is-open');
+  sheet.style.transform = '';
+  sheet.setAttribute('aria-hidden', 'true');
+  if (back) back.classList.remove('is-on');
+  if (sheetOpen && !silent) { audio.uiTap(); haptic('soft'); }
+  sheetOpen = false;
+  const btn = document.getElementById('design-open');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+/* 시트를 아래로 쓸어내려 닫기 */
+const sheetEl = document.getElementById('design-sheet');
+let sheetDrag = null;
+if (sheetEl) {
+  sheetEl.addEventListener('touchstart', (e) => {
+    if (!sheetOpen || e.touches.length !== 1) { sheetDrag = null; return; }
+    if (sheetEl.scrollTop > 0) { sheetDrag = null; return; }
+    sheetDrag = { y: e.touches[0].clientY, dy: 0 };
+  }, { passive: true });
+  sheetEl.addEventListener('touchmove', (e) => {
+    if (!sheetDrag || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - sheetDrag.y;
+    sheetDrag.dy = dy;
+    if (dy > 0) {
+      sheetEl.style.transition = 'none';
+      sheetEl.style.transform = `translateY(${Math.round(dy)}px)`;
+    }
+  }, { passive: true });
+  const endDrag = () => {
+    if (!sheetDrag) return;
+    const dy = sheetDrag.dy;
+    sheetDrag = null;
+    sheetEl.style.transition = '';
+    if (dy > 70) closeDesignSheet();
+    else sheetEl.style.transform = '';
+  };
+  sheetEl.addEventListener('touchend', endDrag);
+  sheetEl.addEventListener('touchcancel', endDrag);
+}
+
+function setTheme(themeId) {
   if (!playToy) return;
-  playToy.setTheme(i);
-  store.setTheme(playId, i);
+  const list = themeList(playId);
+  if (!list.length) return;
+  const idx = themeIndexOf(playId, themeId);
+  const t = list[idx];
+  playToy.setTheme(idx);
+  store.setTheme(playId, t.id);
   buildControls();
+  paintSheet();
   audio.uiTap();
   haptic('soft');
 }
@@ -829,10 +983,13 @@ function closeModal() {
 
 /* ── 전역 클릭 위임 ───────────────────────────────────── */
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-tab],[data-toytab],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill');
+  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-tab],[data-toytab],[data-design-open],[data-design-close],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill');
   if (!el) return;
   const id = el.id;
 
+  if ('designOpen' in el.dataset) { openDesignSheet(); return; }
+  if ('designClose' in el.dataset) { closeDesignSheet(); return; }
+  if (id === 'design-back') { closeDesignSheet(); return; }
   if (el.dataset.open) { audio.unlock(); openToy(el.dataset.open); return; }
   if (el.dataset.toytab) {
     audio.unlock();
@@ -849,7 +1006,7 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (el.dataset.goto) { go(el.dataset.goto, { from: current === 'favorites' ? null : current }); return; }
-  if (el.dataset.theme) { setTheme(Number(el.dataset.theme)); return; }
+  if (el.dataset.theme) { setTheme(el.dataset.theme); return; }
   if (el.dataset.switch) { setSwitch(el.dataset.switch); return; }
   if (el.dataset.toggle) { toggleSetting(el.dataset.toggle); return; }
   if (el.dataset.tab) { go(el.dataset.tab); return; }
@@ -911,7 +1068,8 @@ document.addEventListener('click', (e) => {
 /* 키보드 접근성 */
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (!modalBack.hidden) closeModal();
+    if (sheetOpen) closeDesignSheet();
+    else if (!modalBack.hidden) closeModal();
     else if (playOpen) closePlay();
   }
   if ((e.key === 'Enter' || e.key === ' ') && document.activeElement) {
@@ -1007,7 +1165,7 @@ function boot() {
 
   window.__ASMR = {
     ready: true,
-    version: '1.3.5',
+    version: '1.3.6',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -1041,8 +1199,10 @@ function boot() {
     /* 1단계 검증용 */
     combo: () => combo.state(),
     comboReset: () => combo.reset(),
-    onoWords: () => JSON.parse(JSON.stringify(ONO_WORDS)),
-    onoWord: (id, switchType) => onoWord({ type: id, switchType }),
+    onoWords: () => JSON.parse(JSON.stringify(ACTION_WORDS)),
+    onoWord: (id, action, switchType) => wordFor(id, action, { switch: switchType }),
+    comboActions: () => [...COMBO_ACTIONS],
+    lastAction: () => (lastAction ? { ...lastAction } : null),
     fx: () => ({
       live: FX.live.length,
       pooled: FX.pool.length,
@@ -1056,6 +1216,34 @@ function boot() {
     },
     stepToy: (dir) => stepToy(dir),
     swipe: () => swipeDbg,
+    /* v1.3.6 검증용 — 디자인 바텀시트 */
+    sheet: () => {
+      const grid = document.getElementById('design-grid');
+      const items = grid ? [...grid.querySelectorAll('.ds-item')] : [];
+      return {
+        open: sheetOpen,
+        title: (document.getElementById('ds-title') || {}).textContent || '',
+        count: items.length,
+        cols: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
+        selected: items.filter((b) => b.classList.contains('is-on')).map((b) => b.dataset.theme),
+        newMarks: items.filter((b) => b.classList.contains('is-new')).map((b) => b.dataset.theme),
+        dimmed: !!(document.getElementById('design-back') &&
+          document.getElementById('design-back').classList.contains('is-on')),
+        rowLabel: (document.querySelector('.design-row .dc-meta b') || {}).textContent || '',
+        caret: !!document.querySelector('.design-row .dc-caret'),
+      };
+    },
+    designList: (id) => themeList(id).map((t) => ({ id: t.id, name: t.name, swatch: t.swatch })),
+    design: () => {
+      const { list, index, theme } = currentDesign();
+      return {
+        id: theme ? theme.id : null,
+        name: theme ? theme.name : null,
+        index,
+        count: list.length,
+        ids: list.map((t) => t.id),
+      };
+    },
     store,
     toys: TOYS,
     errors: () => window.__ASMR_ERRORS.slice(),

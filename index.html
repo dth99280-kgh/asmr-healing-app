@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="몽글꾹">
-<link rel="stylesheet" href="./css/style.css?v=1.3.5">
+<link rel="stylesheet" href="./css/style.css?v=1.3.6">
 </head>
 <body>
 
@@ -154,6 +154,23 @@
     </div>
 
     <div class="play-bottom" id="play-bottom"></div>
+
+    <!-- ───────── 디자인 바텀시트 (v1.3.6) ───────── -->
+    <div class="sheet-back" id="design-back" aria-hidden="true"></div>
+    <section class="design-sheet" id="design-sheet" role="dialog" aria-modal="true"
+      aria-labelledby="ds-title" aria-hidden="true">
+      <div class="ds-grip" aria-hidden="true"></div>
+      <header class="ds-head">
+        <div class="ds-head-text">
+          <h2 class="ds-title" id="ds-title">디자인</h2>
+          <p class="ds-sub" id="ds-sub"></p>
+        </div>
+        <button class="ds-close" id="design-close" data-design-close aria-label="디자인 시트 닫기">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="ds-grid" id="design-grid" role="listbox" aria-label="디자인 목록"></div>
+    </section>
   </div>
 
   <div class="toast-wrap" id="toast-wrap" aria-live="polite"></div>
@@ -171,6 +188,6 @@
 
 </div>
 
-<script type="module" src="./js/app.js?v=1.3.5"></script>
+<script type="module" src="./js/app.js?v=1.3.6"></script>
 </body>
 </html>

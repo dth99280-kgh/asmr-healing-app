@@ -1,6 +1,7 @@
 /* bubble.js — 뽁뽁이: 에어캡 시트 · 드래그로 연속 파열 · 쭈그러진 자국 */
 
 import { roundRect, softShadow, rgba, clamp } from '../draw.js';
+import { emit } from './act.js';
 
 export const BUBBLE_THEMES = [
   {
@@ -23,6 +24,22 @@ export const BUBBLE_THEMES = [
     film1: '#ffffff', film2: '#f1ecff', film3: '#ddd2f8', rim: '#b9a8e4',
     bub1: '#ffffff', bub2: '#f0eaff', bub3: '#cebdf2', deep: '#9179c6', ink: '#6f5aa3',
   },
+  /* v1.3.6 — 이름 붙은 디자인 */
+  {
+    id: 'mintsheet', name: '민트시트', swatch: 'linear-gradient(150deg,#fbfffd,#cdeee4)',
+    film1: '#ffffff', film2: '#f0fdf9', film3: '#dcf5ee', rim: '#abdcca',
+    bub1: '#ffffff', bub2: '#ecfcf7', bub3: '#c2eee1', deep: '#84c3b2', ink: '#568f81',
+  },
+  {
+    id: 'melonsheet', name: '수박 시트', swatch: 'linear-gradient(150deg,#fffdfd,#f08fa0 60%,#c7eec3)',
+    film1: '#ffffff', film2: '#effbea', film3: '#cdebc4', rim: '#a5d3a0',
+    bub1: '#ffffff', bub2: '#ffe6ea', bub3: '#f08fa0', deep: '#cf6b7f', ink: '#a34a5e',
+  },
+  {
+    id: 'starry', name: '별및 시트', swatch: 'linear-gradient(150deg,#ffffff,#c3c9f2)',
+    film1: '#ffffff', film2: '#f1f3ff', film3: '#dde1f8', rim: '#b0b7e0',
+    bub1: '#ffffff', bub2: '#eef1ff', bub3: '#c3c9f2', deep: '#8790c4', ink: '#626b9c',
+  },
 ];
 
 const TAU = Math.PI * 2;
@@ -32,12 +49,13 @@ const ALL_WAIT = 0.8;
 const PREP_LABEL_AT = 0.35;
 
 export class Bubblewrap {
-  constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, theme = 0, idle = false } = {}) {
     this.type = 'bubble';
     this.themes = BUBBLE_THEMES;
     this.themePanelLabel = '시트 색';
     this.audio = audio;
     this.haptic = haptic;
+    this.onAction = onAction;
     this.idle = idle;
     this.theme = ((theme % BUBBLE_THEMES.length) + BUBBLE_THEMES.length) % BUBBLE_THEMES.length;
     this.t = 0;
@@ -273,6 +291,13 @@ export class Bubblewrap {
     if (b.popped) return;
     b.popped = true;
     b.popT = 0;
+    // 3개 이상 연속으로 터뜨리면 '톡톡'
+    if (this.t - (this.lastPopT || -9) < 0.45) this.popStreak = (this.popStreak || 0) + 1;
+    else this.popStreak = 1;
+    this.lastPopT = this.t;
+    emit(this, this.popStreak >= 3 ? 'pop3' : 'pop', {
+      x: b.x, y: b.y, power: immediate ? 0.9 : 0.6,
+    });
     if (immediate && !this.idle) {
       this.audio?.bubblePop();
       this.haptic?.('pop');

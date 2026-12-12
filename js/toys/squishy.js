@@ -7,6 +7,7 @@ import {
   grainTile, grainOver, createLayer, resizeLayer, ellipseGrad,
   ART, mulberry,
 } from '../draw.js';
+import { emit } from './act.js';
 
 export const SQUISHY_THEMES = [
   {
@@ -28,6 +29,22 @@ export const SQUISHY_THEMES = [
     id: 'straw', name: '딸기 우유', swatch: 'linear-gradient(150deg,#fff5fa,#ffa1be)',
     c1: '#fffbfd', c2: '#ffdbe8', c3: '#ffb4cb', deep: '#f094b2', shadow: '#dd7d9a',
     cheek: '#ff7d9e', eye: '#7a3f56', deco: 'sprinkle',
+  },
+  /* v1.3.6 — 이름 붙은 디자인 */
+  {
+    id: 'gamja', name: '감자빵', swatch: 'linear-gradient(150deg,#fffaf0,#e3c184)',
+    c1: '#fffcf3', c2: '#f7e3bd', c3: '#e3c184', deep: '#c9a05e', shadow: '#b98c4c',
+    cheek: '#ffae83', eye: '#6b4a34', deco: 'cream', gloss: 0.9,
+  },
+  {
+    id: 'melon', name: '수박 샤베트', swatch: 'linear-gradient(150deg,#fff6f7,#f78ba0)',
+    c1: '#fff8f9', c2: '#ffd2da', c3: '#f78ba0', deep: '#dc5f7c', shadow: '#c74f6a',
+    cheek: '#ff7f98', eye: '#4d3a4a', deco: 'sprinkle', gloss: 1.15,
+  },
+  {
+    id: 'soapcrunch', name: '비누 크런치', swatch: 'linear-gradient(150deg,#fdfbff,#c9c2e0)',
+    c1: '#fefcff', c2: '#e8e3f5', c3: '#c9c2e0', deep: '#a49bc4', shadow: '#8f86b0',
+    cheek: '#ffc0d0', eye: '#4a4258', deco: 'sprinkle', gloss: 1.25,
   },
 ];
 
@@ -54,12 +71,13 @@ const ART_STYLE = {
 };
 
 export class Squishy {
-  constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, theme = 0, idle = false } = {}) {
     this.type = 'squishy';
     this.themes = SQUISHY_THEMES;
     this.themePanelLabel = '재질 · 색상';
     this.audio = audio;
     this.haptic = haptic;
+    this.onAction = onAction;
     this.idle = idle;
     this.theme = theme % SQUISHY_THEMES.length;
     this.pts = [];
@@ -168,11 +186,12 @@ export class Squishy {
     this.dents.set(id, {
       x: lx, y: ly, sx: lx, sy: ly, depth: 0, v: 0, held: true,
       stretch: false, pullX: 0, pullY: 0, pvx: 0, pvy: 0, tx: 0, ty: 0,
-      dragLen: 0, t0: this.t,
+      dragLen: 0, t0: this.t, holdWord: false,
     });
     this.pressCount++;
     this.blink = 1;
     if (!this.idle) { this.audio?.squishPress(); this.haptic?.('press'); }
+    emit(this, 'press', { x, y, power: 0.7 });
     return true;
   }
 
@@ -203,6 +222,11 @@ export class Squishy {
       this.lastCreak = now;
       if (!this.idle) { this.audio?.squishDrag(); this.haptic?.('drag'); }
     }
+    // 12px 이상 끌면 '쭈욱'
+    if (pl > 12 && now - (this.lastPullWord || 0) > 0.16) {
+      this.lastPullWord = now;
+      emit(this, 'pull', { x, y, power: clamp(pl / maxPull, 0, 1), dist: pl });
+    }
     return true;
   }
 
@@ -213,6 +237,7 @@ export class Squishy {
     d.stretch = false;
     d.tx = 0; d.ty = 0;
     if (!this.idle) { this.audio?.squishRelease(); this.haptic?.('release'); }
+    emit(this, 'release', { x: this.cx + d.sx, y: this.cy + d.sy, power: 0.6 });
     return true;
   }
 
@@ -254,6 +279,11 @@ export class Squishy {
     for (const [id, d] of this.dents) {
       d.depth += d.v * dt;
       const target = d.held ? 1 : 0;
+      // 1초 이상 꾹 누르고 있으면 '꾹' (한 번만)
+      if (d.held && !d.holdWord && t - d.t0 >= 1) {
+        d.holdWord = true;
+        emit(this, 'hold', { x: this.cx + d.sx, y: this.cy + d.sy, power: clamp(d.depth, 0, 1) });
+      }
       const k = d.held ? 620 : 250;
       const c = d.held ? 36 : 7.2;
       d.v += (-(d.depth - target) * k - d.v * c) * dt;
