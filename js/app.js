@@ -449,6 +449,9 @@ function updateOnlineStatus() {
 }
 window.addEventListener('online', updateOnlineStatus);
 window.addEventListener('offline', updateOnlineStatus);
+/* v1.4.0 — 새로고침·뒤로가기 복원·앱 복귀 때도 상태를 다시 읽는다 */
+window.addEventListener('pageshow', updateOnlineStatus);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateOnlineStatus(); });
 
 function paintTabs() {
   const tab = TAB_OF[current] || null;
