@@ -1,6 +1,9 @@
 /* sand.js — 모래 자르기: 키네틱 샌드 높이맵 · 파낸 골과 흘러내리는 입자 */
 
-import { roundRect, softShadow, rgba, shade, clamp, rand, lerp } from '../draw.js';
+import {
+  roundRect, softShadow, rgba, shade, clamp, rand, lerp,
+  createLayer, resizeLayer, grainTile, grainOver, ART,
+} from '../draw.js';
 import { emit } from './act.js';
 
 export const SAND_THEMES = [
@@ -45,6 +48,13 @@ export const SAND_THEMES = [
 const COLS = 120;
 const TAU = Math.PI * 2;
 
+/* 시안별 모래 재료 — v1.3.7에서 6종에 같은 결(캐시·스페큘러·접지 그림자)을 입힌다 */
+const SAND_STYLE = {
+  A: { gloss: 0.90, ridge: 0.80, form: 0.70, grain: 0.060, tray: 0.80, spec: 0.80 },
+  B: { gloss: 1.10, ridge: 1.00, form: 1.00, grain: 0.045, tray: 1.00, spec: 1.00 },
+  C: { gloss: 1.25, ridge: 1.06, form: 1.05, grain: 0.036, tray: 1.05, spec: 1.10 },
+};
+
 export class Sand {
   constructor({ audio = null, haptic = null, onAction = null, theme = 0, idle = false } = {}) {
     this.type = 'sand';
@@ -85,6 +95,14 @@ export class Sand {
     this.cutCols = 0;         // 바닥까지 닿은 열 수
     this.cutEver = false;
     this.cutSoundAt = 0;
+
+    /* v1.3.7 — 정적 아트 레이어 캐시 */
+    this._artKey = '';
+    this.trayLayer = null;
+    this.sandLayer = null;
+    this.builds = 0;
+    this.lastBuildMs = 0;
+    this.drawMs = 0;
   }
 
   get themeInfo() { return SAND_THEMES[this.theme]; }
@@ -93,6 +111,7 @@ export class Sand {
     this.theme = ((i % SAND_THEMES.length) + SAND_THEMES.length) % SAND_THEMES.length;
     this.grainColor = shade(this.themeInfo.s4, -0.1);
     this.grainLight = shade(this.themeInfo.s1, 0.3);
+    this._artKey = '';
   }
 
   /* ── 배치 ───────────────────────────────────────── */
@@ -116,6 +135,7 @@ export class Sand {
     this.grainColor = shade(this.themeInfo.s4, -0.1);
     this.grainLight = shade(this.themeInfo.s1, 0.3);
     this._grainPattern();
+    this._artKey = '';
   }
 
   _initSand() {
@@ -419,48 +439,34 @@ export class Sand {
   }
 
   /* ── 렌더 ───────────────────────────────────────── */
+  /* ══════════════════════════════════════════════════
+     렌더 — 트레이·안쪽 벽·모래 바탕 텍스처는 한 번만 굽고
+     매 프레임 drawImage. 표면선·골 그늘·입자만 매 프레임.
+     ══════════════════════════════════════════════════ */
   draw(ctx) {
     const b = this.bed;
     if (!b || !this.heights.length) return;
     const T = this.themeInfo;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    this._ensureArt();
+    const built = !!this.justBuilt;
+    this.justBuilt = false;
+    const P = SAND_STYLE[ART.variant] || SAND_STYLE.B;
+    const gloss = clamp((T.gloss ?? 1) * P.gloss, 0.6, 1.6);
 
-    // 트레이
-    ctx.save();
+    // 트레이 그림자
     softShadow(ctx, (b.x0 + b.x1) / 2, b.floorY + 18, b.w * 0.5, 16, 0.14);
-    const tg = ctx.createLinearGradient(0, b.top - 16, 0, b.floorY + 18);
-    tg.addColorStop(0, T.tray1);
-    tg.addColorStop(1, T.tray2);
-    ctx.fillStyle = tg;
-    roundRect(ctx, b.x0 - 13, b.top - 16, b.w + 26, b.h + 34, 28);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ctx.restore();
+    softShadow(ctx, (b.x0 + b.x1) / 2, b.floorY + 6, b.w * 0.46, 9, 0.12);
+
+    // 트레이 + 안쪽 벽 (정적)
+    if (this.trayLayer) {
+      ctx.drawImage(this.trayLayer.canvas, b.x0 - 13, b.top - 16, b.w + 26, b.h + 34);
+    }
 
     // 모래가 고인 영역
     ctx.save();
     roundRect(ctx, b.x0, b.top, b.w, b.h, 20);
     ctx.clip();
-
-    // 트레이 안쪽 벽 (모래 위 빈 공간)
-    const wall = ctx.createLinearGradient(0, b.top, 0, b.floorY);
-    wall.addColorStop(0, shade(T.tray2, -0.04));
-    wall.addColorStop(0.6, T.tray2);
-    wall.addColorStop(1, shade(T.tray2, -0.10));
-    ctx.fillStyle = wall;
-    ctx.fillRect(b.x0, b.top, b.w, b.h);
-
-    // 안쪽 벽의 결
-    ctx.strokeStyle = rgba(T.rim, 0.22);
-    ctx.lineWidth = 1;
-    for (let i = 1; i < 4; i++) {
-      const yy = b.top + (b.h / 4) * i * 0.55;
-      ctx.beginPath();
-      ctx.moveTo(b.x0, yy);
-      ctx.lineTo(b.x1, yy + 1.5);
-      ctx.stroke();
-    }
 
     // 모래 표면
     ctx.beginPath();
@@ -472,17 +478,24 @@ export class Sand {
     ctx.lineTo(b.x1, b.floorY + 2);
     ctx.closePath();
 
-    let topY = b.floorY;
-    for (let i = 0; i < COLS; i++) topY = Math.min(topY, this.surfaceY(i));
-    const sg = ctx.createLinearGradient(0, topY, 0, b.floorY);
-    sg.addColorStop(0, T.s2);
-    sg.addColorStop(0.22, T.s2);
-    sg.addColorStop(0.62, T.s3);
-    sg.addColorStop(1, T.s4);
-    ctx.fillStyle = sg;
-    ctx.fill();
+    // 모래 바탕 텍스처 (그라데이션 + 입자 + 층)
+    if (this.sandLayer) {
+      ctx.save();
+      ctx.clip();
+      ctx.drawImage(this.sandLayer.canvas, b.x0, b.top, b.w, b.h);
+      ctx.restore();
+    } else {
+      const sg = ctx.createLinearGradient(0, b.top + b.h * 0.25, 0, b.floorY);
+      sg.addColorStop(0, T.s2);
+      sg.addColorStop(0.6, T.s3);
+      sg.addColorStop(1, T.s4);
+      ctx.fillStyle = sg;
+      ctx.fill();
+    }
 
     // 표면 바로 아래 깊이감
+    let topY = b.floorY;
+    for (let i = 0; i < COLS; i++) topY = Math.min(topY, this.surfaceY(i));
     ctx.save();
     ctx.beginPath();
     for (let i = 0; i < COLS; i++) {
@@ -499,32 +512,6 @@ export class Sand {
     ctx.fillStyle = dg;
     ctx.fill();
     ctx.restore();
-
-    // 입자 텍스처
-    if (this.pattern) {
-      const pat = ctx.createPattern(this.pattern, 'repeat');
-      if (pat) {
-        ctx.save();
-        ctx.globalAlpha = 0.5;
-        ctx.fillStyle = pat;
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-
-    // 아래로 이어지는 결 — 표면을 따라 흐르는 층
-    for (let k = 1; k <= 3; k++) {
-      const off = b.h * 0.09 * k;
-      ctx.beginPath();
-      for (let i = 0; i < COLS; i++) {
-        const x = b.x0 + (i / (COLS - 1)) * b.w;
-        const y = this.surfaceY(i) + off;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.strokeStyle = k % 2 ? rgba(T.deep, 0.055) : 'rgba(255,255,255,0.13)';
-      ctx.lineWidth = k === 1 ? 1.6 : 1.2;
-      ctx.stroke();
-    }
 
     // 골의 그늘 — 표면 아래로 부드럽게 깔리는 명암 (줄무늬 없이)
     const strokes = [
@@ -544,6 +531,19 @@ export class Sand {
       ctx.stroke();
     }
 
+    // 표면의 젖은 광 — 디자인 gloss만큼 밝아진다 (넓고 부드럽게)
+    if (gloss > 0.7) {
+      ctx.beginPath();
+      for (let i = 0; i < COLS; i++) {
+        const x = b.x0 + (i / (COLS - 1)) * b.w;
+        const y = this.surfaceY(i) + 2.4;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = `rgba(255,255,255,${0.10 * gloss * P.spec})`;
+      ctx.lineWidth = Math.max(3, b.h * 0.022);
+      ctx.stroke();
+    }
+
     // 능선에 돌는 빛 — 눈(雪)처럼 보이지 않도록 순백 대신 따뜻한 모래빛
     ctx.beginPath();
     for (let i = 0; i < COLS; i++) {
@@ -551,7 +551,7 @@ export class Sand {
       const y = this.surfaceY(i) - 1.5;
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = rgba(T.s1, 0.34);
+    ctx.strokeStyle = rgba(T.s1, 0.34 * P.ridge);
     ctx.lineWidth = 3;
     ctx.stroke();
 
@@ -581,34 +581,182 @@ export class Sand {
       ctx.restore();
     }
 
+    ctx.restore();
+
+    if (t0 && !built) {
+      const dt = performance.now() - t0;
+      this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
+    }
+  }
+
+  /* ── 정적 아트 레이어 ─────────────────────────────── */
+  _ensureArt() {
+    const b = this.bed;
+    if (!b || !this.w) return;
+    const key = `${ART.variant}|${this.theme}|${Math.round(b.w)}x${Math.round(b.h)}`;
+    if (key === this._artKey && this.trayLayer && this.sandLayer) return;
+    this._artKey = key;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+    const ss = clamp(dpr, 2, 3) * 1.1;
+
+    const TW = b.w + 26, TH = b.h + 34;
+    this.trayLayer = this.trayLayer || createLayer();
+    this._paintTray(resizeLayer(this.trayLayer, TW, TH, ss), TW, TH, ss);
+
+    this.sandLayer = this.sandLayer || createLayer();
+    this._paintSand(resizeLayer(this.sandLayer, b.w, b.h, ss), b.w, b.h, ss);
+
+    if (t0) {
+      this.lastBuildMs = performance.now() - t0;
+      this.builds += 1;
+    }
+    this.justBuilt = true;
+  }
+
+  _paintTray(ctx, w, h, ss) {
+    const b = this.bed;
+    const T = this.themeInfo;
+    const P = SAND_STYLE[ART.variant] || SAND_STYLE.B;
+    const ox = 13, oy = 16;   // 트레이 원점 (베드 기준 오프셋)
+    const rad = 28;
+
+    // 트레이
+    const tg = ctx.createLinearGradient(0, 0, 0, h);
+    tg.addColorStop(0, T.tray1);
+    tg.addColorStop(1, T.tray2);
+    ctx.fillStyle = tg;
+    roundRect(ctx, 0, 0, w, h, rad);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // 트레이 상단 하이라이트 · 하단 접지 그늘
+    ctx.save();
+    roundRect(ctx, 0, 0, w, h, rad);
+    ctx.clip();
+    const tl = ctx.createLinearGradient(0, 0, 0, h * 0.18);
+    tl.addColorStop(0, `rgba(255,255,255,${0.5 * P.tray})`);
+    tl.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = tl;
+    ctx.fillRect(0, 0, w, h * 0.18);
+    const tb = ctx.createLinearGradient(0, h * 0.86, 0, h);
+    tb.addColorStop(0, rgba(T.rim, 0));
+    tb.addColorStop(1, rgba(T.rim, 0.30 * P.form));
+    ctx.fillStyle = tb;
+    ctx.fillRect(0, h * 0.86, w, h * 0.14);
+    ctx.restore();
+
+    // 안쪽 벽 (모래 위 빈 공간)
+    ctx.save();
+    roundRect(ctx, ox, oy, b.w, b.h, 20);
+    ctx.clip();
+    const wall = ctx.createLinearGradient(0, oy, 0, oy + b.h);
+    wall.addColorStop(0, shade(T.tray2, -0.04));
+    wall.addColorStop(0.6, T.tray2);
+    wall.addColorStop(1, shade(T.tray2, -0.10));
+    ctx.fillStyle = wall;
+    ctx.fillRect(ox, oy, b.w, b.h);
+
+    // 안쪽 벽의 결
+    ctx.strokeStyle = rgba(T.rim, 0.22);
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const yy = oy + (b.h / 4) * i * 0.55;
+      ctx.beginPath();
+      ctx.moveTo(ox, yy);
+      ctx.lineTo(ox + b.w, yy + 1.5);
+      ctx.stroke();
+    }
+
     // 위쪽 벽 그늘
-    const edge = ctx.createLinearGradient(0, b.top, 0, b.top + b.h * 0.10);
+    const edge = ctx.createLinearGradient(0, oy, 0, oy + b.h * 0.10);
     edge.addColorStop(0, rgba(T.deep, 0.16));
     edge.addColorStop(1, rgba(T.deep, 0));
     ctx.fillStyle = edge;
-    ctx.fillRect(b.x0, b.top, b.w, b.h * 0.10);
+    ctx.fillRect(ox, oy, b.w, b.h * 0.10);
 
     // 좌우 벽 그늘
-    const lw = ctx.createLinearGradient(b.x0, 0, b.x0 + 14, 0);
+    const lw = ctx.createLinearGradient(ox, 0, ox + 14, 0);
     lw.addColorStop(0, rgba(T.deep, 0.10));
     lw.addColorStop(1, rgba(T.deep, 0));
     ctx.fillStyle = lw;
-    ctx.fillRect(b.x0, b.top, 14, b.h);
-    const rw = ctx.createLinearGradient(b.x1 - 14, 0, b.x1, 0);
+    ctx.fillRect(ox, oy, 14, b.h);
+    const rw = ctx.createLinearGradient(ox + b.w - 14, 0, ox + b.w, 0);
     rw.addColorStop(0, rgba(T.deep, 0));
     rw.addColorStop(1, rgba(T.deep, 0.10));
     ctx.fillStyle = rw;
-    ctx.fillRect(b.x1 - 14, b.top, 14, b.h);
-
-    ctx.restore();
+    ctx.fillRect(ox + b.w - 14, oy, 14, b.h);
 
     // 트레이 테두리
-    ctx.save();
-    roundRect(ctx, b.x0, b.top, b.w, b.h, 20);
+    roundRect(ctx, ox, oy, b.w, b.h, 20);
     ctx.strokeStyle = rgba(T.deep, 0.18);
     ctx.lineWidth = 1.4;
     ctx.stroke();
     ctx.restore();
+  }
+
+  _paintSand(ctx, w, h, ss) {
+    const b = this.bed;
+    const T = this.themeInfo;
+    const P = SAND_STYLE[ART.variant] || SAND_STYLE.B;
+
+    // 모래 바탕 — 위는 밝고 아래로 갈수록 깊은 모래빛
+    const sg = ctx.createLinearGradient(0, h * 0.22, 0, h);
+    sg.addColorStop(0, T.s2);
+    sg.addColorStop(0.24, T.s2);
+    sg.addColorStop(0.62, T.s3);
+    sg.addColorStop(1, T.s4);
+    ctx.fillStyle = sg;
+    ctx.fillRect(0, 0, w, h);
+
+    // 입자 텍스처
+    const pat = ctx.createPattern(this.pattern, 'repeat');
+    if (pat) {
+      ctx.save();
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    // 아래로 이어지는 결 — 모래 층
+    for (let k = 1; k <= 3; k++) {
+      const off = h * 0.34 + h * 0.09 * k;
+      ctx.beginPath();
+      ctx.moveTo(0, off);
+      ctx.bezierCurveTo(w * 0.3, off - 3, w * 0.66, off + 3, w, off - 1);
+      ctx.strokeStyle = k % 2 ? rgba(T.deep, 0.055) : 'rgba(255,255,255,0.13)';
+      ctx.lineWidth = k === 1 ? 1.6 : 1.2;
+      ctx.stroke();
+    }
+
+    // 깊은 곳의 음영 — 아래로 갈수록 살짝 가라앉는다
+    const deep = ctx.createLinearGradient(0, h * 0.55, 0, h);
+    deep.addColorStop(0, rgba(T.deep, 0));
+    deep.addColorStop(1, rgba(T.deep, 0.12 * P.form));
+    ctx.fillStyle = deep;
+    ctx.fillRect(0, h * 0.55, w, h * 0.45);
+
+    // 미세 그레인
+    const tile = grainTile({ size: 160, cell: clamp(Math.round(ss * 1.4), 2, 8), seed: 521 + this.theme * 7 });
+    grainOver(ctx, tile, P.grain, 'overlay');
+  }
+
+  /* 렌더 계측 (진단용) */
+  artPerf() {
+    return {
+      variant: ART.get(),
+      theme: this.themeInfo.id,
+      canvas: [Math.round(this.w), Math.round(this.h)],
+      builds: this.builds,
+      lastBuildMs: Math.round(this.lastBuildMs * 100) / 100,
+      drawMs: Math.round(this.drawMs * 100) / 100,
+      layerPx: this.trayLayer ? [this.trayLayer.canvas.width, this.trayLayer.canvas.height] : null,
+      sandPx: this.sandLayer ? [this.sandLayer.canvas.width, this.sandLayer.canvas.height] : null,
+      gloss: +(((this.themeInfo.gloss ?? 1) * (SAND_STYLE[ART.variant] || SAND_STYLE.B).gloss)).toFixed(2),
+    };
   }
 
   debug() {

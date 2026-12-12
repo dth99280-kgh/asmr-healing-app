@@ -63,7 +63,17 @@ const KEY_COLORS = [
   { base: '#d1e8ff', light: '#f0f8ff', dark: '#a3c6ea', ink: '#41708f' },
   { base: '#ffd8cc', light: '#fff3ee', dark: '#eab3a3', ink: '#a9604a' },
 ];
-const GLYPHS = ['♥', '★', '☾', '✿', '☁', '✦'];
+const GLYPHS = ['♥', '★', '☾', '✿', '☁', '✦', '♪', '❀', '☘', '◆', '✧', '◍'];
+
+/* v1.3.7 — 키 배열 3종. 60%는 5행×12열 = 60키 */
+export const KEYCAP_LAYOUTS = [
+  { id: '2x2', name: '2×2', cols: 2, rows: 2, hint: '큼직한 네 키' },
+  { id: '2x3', name: '2×3', cols: 2, rows: 3, hint: '기본 여섯 키' },
+  { id: '60', name: '60%', cols: 12, rows: 5, hint: '간이 60% · 60키' },
+];
+const LAYOUTS = Object.fromEntries(KEYCAP_LAYOUTS.map((l) => [l.id, l]));
+export const DEFAULT_LAYOUT = '2x3';
+const MIN_KEY = 22;          // 60%에서도 손가락이 닿는 최소 크기(px)
 
 /* v1.3.6 — 키캡 디자인(색 조합) 7종. 기존 파스텔 6색을 그대로 1번으로 두고 이름 붙은 디자인을 더한다.
    각 디자인은 키캡에 번갈아 칠하는 두 가지 팔레트를 가진다. */
@@ -101,7 +111,7 @@ export const KEYCAP_THEMES = [
 ];
 
 export class Keycap {
-  constructor({ audio = null, haptic = null, onAction = null, switchType = 'blue', theme = 0 } = {}) {
+  constructor({ audio = null, haptic = null, onAction = null, switchType = 'blue', theme = 0, layout = DEFAULT_LAYOUT } = {}) {
     this.type = 'keycap';
     this.audio = audio;
     this.haptic = haptic;
@@ -110,6 +120,7 @@ export class Keycap {
     this.themePanelLabel = '키캡 디자인';
     this.theme = ((theme % KEYCAP_THEMES.length) + KEYCAP_THEMES.length) % KEYCAP_THEMES.length;
     this.switchType = SWITCHES.some((s) => s.id === switchType) ? switchType : 'blue';
+    this.keyLayout = LAYOUTS[layout] ? layout : DEFAULT_LAYOUT;
     this.travel = this.profile.travel;
     this.keys = [];
     this.pointers = new Map();
@@ -130,6 +141,7 @@ export class Keycap {
     /* 정적 아트 레이어 캐시 */
     this._artKey = '';
     this.capLayers = null;
+    this.capIndex = null;
     this.plateLayer = null;
     this.builds = 0;
     this.lastBuildMs = 0;
@@ -150,6 +162,21 @@ export class Keycap {
     this.lastCycle = null;
     this._cyc = null;
   }
+  /* v1.3.7 — 키 배열 전환: 2×2 / 2×3 / 60% */
+  setLayout(id) {
+    if (!LAYOUTS[id] || id === this.keyLayout) return false;
+    this.keyLayout = id;
+    this.cancelAll();
+    this._artKey = '';
+    this.capLayers = null;      // 레이아웃별 아트 캐시 분리
+    this.capIndex = null;
+    this._layoutAt = (typeof performance !== 'undefined' ? performance.now() : 0);
+    if (this.w && this.h) this.layout(this.w, this.h);
+    return true;
+  }
+
+  get layoutInfo() { return LAYOUTS[this.keyLayout] || LAYOUTS[DEFAULT_LAYOUT]; }
+
   get switchInfo() { return SWITCHES.find((s) => s.id === this.switchType); }
   get profile() { return SWITCH_PROFILES[this.switchType] || DEFAULT_PROFILE; }
   get themeInfo() { return KEYCAP_THEMES[this.theme]; }
@@ -161,6 +188,8 @@ export class Keycap {
       : KEYCAP_THEMES.findIndex((t) => t.id === v);
     this.theme = idx < 0 ? 0 : idx;
     this._paintThemeColors();
+    this.capLayers = null;    // 디자인마다 키캡 스프라이트를 새로 굽는다
+    this.capIndex = null;
     this._artKey = '';   // 색이 바뀌면 정적 아트를 다시 굽는다
   }
 
@@ -185,21 +214,48 @@ export class Keycap {
 
   layout(w, h) {
     this.w = w; this.h = h;
-    const padX = Math.max(18, w * 0.07);
-    const padY = Math.max(14, h * 0.045);
-    const gap = Math.min(w * 0.042, 15);
-    const cols = 2, rows = 3;
-    const kw = (w - padX * 2 - gap * (cols - 1)) / cols;
+    const L = this.layoutInfo;
+    const cols = L.cols, rows = L.rows;
+    let padX, padY, gap;
+    if (this.keyLayout === '60') {
+      /* 60% — 12열이 들어가야 하므로 여백·간격을 줄이고,
+         키가 22px보다 작아지면 간격을 더 좁혀 터치 판정 크기를 지킨다 */
+      padX = Math.max(10, w * 0.032);
+      padY = Math.max(10, h * 0.030);
+      gap = clamp(w * 0.0095, 2.0, 4.6);
+      let kw = (w - padX * 2 - gap * (cols - 1)) / cols;
+      if (kw < MIN_KEY) {
+        gap = Math.max(1.2, (w - padX * 2 - MIN_KEY * cols) / (cols - 1));
+        kw = (w - padX * 2 - gap * (cols - 1)) / cols;
+      }
+      this._kw = kw;
+    } else {
+      padX = Math.max(18, w * 0.07);
+      padY = Math.max(14, h * 0.045);
+      gap = Math.min(w * 0.042, 15);
+      this._kw = (w - padX * 2 - gap * (cols - 1)) / cols;
+    }
+    const kw = this._kw;
     const kh = Math.min(kw * 0.94, (h - padY * 2 - gap * (rows - 1)) / rows);
-    const totalW = kw * cols + gap * (cols - 1);
+    // 60%는 키가 작아도 22px 아래로 내려가지 않게 (아주 좁은 화면 보호)
+    const kwFinal = Math.max(kw, this.keyLayout === '60' ? MIN_KEY : kw);
+    const totalW = kwFinal * cols + gap * (cols - 1);
     const totalH = kh * rows + gap * (rows - 1);
     const ox = (w - totalW) / 2;
-    const oy = (h - totalH) / 2;
+    const oy = (h - totalH) / 2 - (this.keyLayout === '60' ? h * 0.01 : 0);
 
-    this.maxDepth = Math.max(9, kh * 0.165);
-    this.rad = Math.min(kw, kh) * 0.17;
+    this.gap = gap;
+    this.cols = cols;
+    this.rows = rows;
+    this.kw = kwFinal;
+    this.kh = kh;
+    this.maxDepth = this.keyLayout === '60'
+      ? Math.max(7, kh * 0.16)
+      : Math.max(9, kh * 0.165);
+    this.rad = Math.min(kwFinal, kh) * (this.keyLayout === '60' ? 0.20 : 0.17);
     this.pad = 10;
-    this.plate = { x: ox - 18, y: oy - 18, w: totalW + 36, h: totalH + 36 + this.maxDepth * 0.9 };
+    const m = this.keyLayout === '60' ? 14 : 18;
+    this.plate = { x: ox - m, y: oy - m, w: totalW + m * 2, h: totalH + m * 2 + this.maxDepth * 0.9 };
 
     const old = this.keys;
     this.keys = [];
@@ -207,17 +263,19 @@ export class Keycap {
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c;
         const prev = old[i];
+        /* 60%는 행·열로 색과 레전드를 섞어 12가지 조합만 쓰게 한다 (스프라이트 12장) */
+        const combo = (c + r * 5) % 12;
         this.keys.push({
           i,
-          x: ox + c * (kw + gap),
+          x: ox + c * (kwFinal + gap),
           y: oy + r * (kh + gap),
-          w: kw, h: kh,
+          w: kwFinal, h: kh,
           press: prev ? prev.press : 0,
           v: prev ? prev.v : 0,
           held: false,
           downPlayed: false,
-          color: this._palette(i),
-          glyph: GLYPHS[i % GLYPHS.length],
+          color: this._palette(this.keyLayout === '60' ? combo : i),
+          glyph: this.keyLayout === '60' ? GLYPHS[combo] : GLYPHS[i % 6],
           glow: 0,
         });
       }
@@ -404,7 +462,7 @@ export class Keycap {
     const rad = this.rad;
     const c = k.color;
     const P = KEY_STYLE[ART.variant] || KEY_STYLE.B;
-    const spr = this.capLayers && this.capLayers[k.i % KEY_COLORS.length];
+    const spr = this.capLayers && this.capLayers[k.slot != null ? k.slot : (k.i % KEY_COLORS.length)];
     if (!spr) return;
 
     // 바닥 접지 그림자 — 누르면 가까워지고 진해진다
@@ -452,7 +510,8 @@ export class Keycap {
     if (!plate || !this.keys.length) return;
     const k0 = this.keys[0];
     // 스위치를 캐시 키에 포함 — 스위치를 바꾸면 판 액센트가 다시 그려진다
-    const key = `${ART.variant}|${this.switchType}|${this.themeInfo.id}|${Math.round(this.w)}x${Math.round(this.h)}|${Math.round(k0.w)}x${Math.round(k0.h)}`;
+    /* 키 순서: 시안 | 스위치 | 배열 | 디자인 | 캔버스 | 키 크기 — 배열이 다르면 캐시를 따로 굽는다 */
+    const key = `${ART.variant}|${this.switchType}|${this.keyLayout}|${this.themeInfo.id}|${Math.round(this.w)}x${Math.round(this.h)}|${Math.round(k0.w)}x${Math.round(k0.h)}`;
     if (key === this._artKey && this.capLayers) return;
     this._artKey = key;
     const accent = (this.switchInfo && this.switchInfo.color) || '#c4b3f5';
@@ -467,12 +526,23 @@ export class Keycap {
     const pctx = resizeLayer(this.plateLayer, plate.w, plate.h, ss);
     this._paintPlate(pctx, plate.w, plate.h, P, accent);
 
-    // 키캡 6색 — 측면/상판을 각각 한 장씩
+    /* 키캡 스프라이트 — (색, 레전드) 조합마다 한 장씩.
+       기존 2×3에서는 6색 × 6레전드가 맞아떨어져 6장, 60%에서는 12장. */
     if (!this.capLayers) this.capLayers = [];
-    for (let i = 0; i < this.keys.length; i++) {
-      const k = this.keys[i];
+    if (!this.capIndex) this.capIndex = new Map();
+    const colors = (this.themeInfo && this.themeInfo.colors) || KEY_COLORS;
+    for (const k of this.keys) {
+      const ci = colors.indexOf(k.color) >= 0 ? colors.indexOf(k.color) : (k.i % colors.length);
+      const gi = GLYPHS.indexOf(k.glyph);
+      const ck = `${ci}:${gi}`;
+      let idx = this.capIndex.get(ck);
+      if (idx === undefined) {
+        idx = this.capLayers.length;
+        this.capIndex.set(ck, idx);
+        this.capLayers.push({ wall: null, top: null, ck });
+      }
+      const slot = this.capLayers[idx];
       const c = k.color;
-      const slot = this.capLayers[k.i % KEY_COLORS.length] || (this.capLayers[k.i % KEY_COLORS.length] = { wall: null, top: null });
       slot.wall = slot.wall || createLayer();
       const wctx = resizeLayer(slot.wall, k.w, k.h + this.maxDepth + 2, ss);
       this._paintWall(wctx, k.w, k.h + this.maxDepth + 2, this.rad, c, P);
@@ -480,6 +550,7 @@ export class Keycap {
       slot.top = slot.top || createLayer();
       const tctx = resizeLayer(slot.top, k.w, k.h, ss);
       this._paintTop(tctx, k.w, k.h, this.rad, c, k.glyph, P);
+      k.slot = idx;
     }
 
     if (t0) {
@@ -680,6 +751,7 @@ export class Keycap {
       builds: this.builds,
       lastBuildMs: Math.round(this.lastBuildMs * 100) / 100,
       drawMs: Math.round(this.drawMs * 100) / 100,
+      layout: this.keyLayout,
       layers: this.capLayers ? this.capLayers.length : 0,
       layerPx: this.capLayers && this.capLayers[0] && this.capLayers[0].top
         ? [this.capLayers[0].top.canvas.width, this.capLayers[0].top.canvas.height] : null,
@@ -690,10 +762,19 @@ export class Keycap {
     const prof = this.profile;
     const pressed = this.keys.filter((k) => k.press > prof.travel * 0.45).length;
     const cyc = this.lastCycle;
+    const sizes = this.keys.map((k) => Math.min(k.w, k.h));
     return {
       type: 'keycap',
       switch: this.switchType,
+      layout: this.keyLayout,
+      layoutName: this.layoutInfo.name,
       keys: this.keys.length,
+      cols: this.cols,
+      rows: this.rows,
+      keyW: +(this.kw || 0).toFixed(1),
+      keyH: +(this.kh || 0).toFixed(1),
+      gap: +(this.gap || 0).toFixed(1),
+      minKey: sizes.length ? +Math.min(...sizes).toFixed(1) : 0,
       pressed,
       pointers: this.pointers.size,
       maxPress: +Math.max(...this.keys.map((k) => k.press)).toFixed(3),

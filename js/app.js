@@ -5,7 +5,7 @@ import { audio } from './audio.js';
 import { ART } from './draw.js';
 import { drawStage, stageInfo } from './stage.js';
 import { TOYS, toyById, createToy, themeList, themeIndexOf } from './toys/index.js';
-import { SWITCHES } from './toys/keycap.js';
+import { SWITCHES, KEYCAP_LAYOUTS } from './toys/keycap.js';
 import { isNewDesign, shortName } from './showcase.js';
 import * as screens from './screens.js';
 
@@ -520,6 +520,7 @@ function mountPlay(meta) {
     haptic,
     theme: themeIndexOf(meta.id, themeId),
     switchType: store.state.keycapSwitch,
+    layout: store.getKeycapLayout(),
     onAction: (kind, info) => reportAction(playToy, kind, info),
   });
   if (!playToy) return;
@@ -794,12 +795,18 @@ function buildControls() {
   let body = '';
   if (playToy.type === 'keycap') {
     const cur = SWITCHES.find((s) => s.id === playToy.switchType) || SWITCHES[0];
+    const lay = playToy.keyLayout || '2x3';
     body = `
       <div class="panel-label"><span>스위치</span><em>${cur.name} · ${cur.desc}</em></div>
       <div class="switch-row">
         ${SWITCHES.map((s) => `<button class="switch-btn ${s.id === playToy.switchType ? 'is-on' : ''}"
           data-switch="${s.id}" aria-pressed="${s.id === playToy.switchType}">
           <i class="kd" style="${s.id === playToy.switchType ? `background:${s.color}` : ''}"></i>${s.name}</button>`).join('')}
+      </div>
+      <div class="layout-row" role="group" aria-label="키 배열">
+        <span class="layout-label">키 배열</span>
+        ${KEYCAP_LAYOUTS.map((l) => `<button class="layout-btn ${l.id === lay ? 'is-on' : ''}"
+          data-layout="${l.id}" aria-pressed="${l.id === lay}" title="${l.hint}">${l.name}</button>`).join('')}
       </div>
       <div class="design-gap">${designRowHTML(theme)}</div>
       ${toggles}`;
@@ -920,6 +927,16 @@ function setSwitch(id) {
   haptic(`keytap-${playToy.switchType}`);
 }
 
+function setLayout(id) {
+  if (!playToy || !playToy.setLayout) return;
+  if (!playToy.setLayout(id)) return;
+  store.setKeycapLayout(id);
+  buildControls();
+  audio.uiTap();
+  haptic('soft');
+  toast(id === '60' ? '간이 60% 배열 · 60키' : `키 배열 ${id.replace('x', '×')}`, 1200);
+}
+
 function toggleSetting(key) {
   const next = !store.state.settings[key];
   store.setSetting(key, next);
@@ -983,7 +1000,7 @@ function closeModal() {
 
 /* ── 전역 클릭 위임 ───────────────────────────────────── */
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-tab],[data-toytab],[data-design-open],[data-design-close],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill');
+  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-tab],[data-toytab],[data-layout],[data-design-open],[data-design-close],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill');
   if (!el) return;
   const id = el.id;
 
@@ -1008,6 +1025,7 @@ document.addEventListener('click', (e) => {
   if (el.dataset.goto) { go(el.dataset.goto, { from: current === 'favorites' ? null : current }); return; }
   if (el.dataset.theme) { setTheme(el.dataset.theme); return; }
   if (el.dataset.switch) { setSwitch(el.dataset.switch); return; }
+  if (el.dataset.layout) { setLayout(el.dataset.layout); return; }
   if (el.dataset.toggle) { toggleSetting(el.dataset.toggle); return; }
   if (el.dataset.tab) { go(el.dataset.tab); return; }
 
@@ -1165,7 +1183,7 @@ function boot() {
 
   window.__ASMR = {
     ready: true,
-    version: '1.3.6',
+    version: '1.3.7',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -1234,6 +1252,11 @@ function boot() {
       };
     },
     designList: (id) => themeList(id).map((t) => ({ id: t.id, name: t.name, swatch: t.swatch })),
+    /* v1.3.7 검증용 — 키캡 배열 */
+    keycapLayout: () => (playToy && playToy.keyLayout) || store.getKeycapLayout(),
+    keycapLayouts: () => KEYCAP_LAYOUTS.map((l) => ({ ...l })),
+    setKeycapLayout: (id) => { setLayout(id); return playToy ? playToy.keyLayout : null; },
+    layoutButtons: () => [...document.querySelectorAll('.layout-btn')].map((b) => ({ id: b.dataset.layout, on: b.classList.contains('is-on') })),
     design: () => {
       const { list, index, theme } = currentDesign();
       return {

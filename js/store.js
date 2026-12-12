@@ -51,6 +51,7 @@ function defaults() {
       slime: 'mint', popit: 'peach', soap: 'milk', bubble: 'clear', sand: 'beige', jelly: 'strawberry',
     },
     keycapSwitch: 'blue',
+    keycapLayout: '2x3',
     createdAt: Date.now(),
   };
 }
@@ -86,6 +87,7 @@ function merge(base, saved) {
   out.theme = { ...base.theme, ...(saved.theme && typeof saved.theme === 'object' ? saved.theme : {}) };
   for (const k of Object.keys(out.theme)) out.theme[k] = migrateThemeValue(k, out.theme[k]);
   out.keycapSwitch = ['blue', 'red', 'brown', 'topre'].includes(saved.keycapSwitch) ? saved.keycapSwitch : 'blue';
+  out.keycapLayout = ['2x2', '2x3', '60'].includes(saved.keycapLayout) ? saved.keycapLayout : '2x3';
   out.createdAt = Number(saved.createdAt) || base.createdAt;
   return out;
 }
@@ -158,6 +160,16 @@ export const store = {
   setKeycapSwitch(name) {
     this.state.keycapSwitch = name;
     this.save('switch');
+  },
+
+  /* v1.3.7 — 키캡 배열 (2x2 / 2x3 / 60) */
+  getKeycapLayout() { return this.state.keycapLayout || '2x3'; },
+
+  setKeycapLayout(id) {
+    if (!['2x2', '2x3', '60'].includes(id)) return false;
+    this.state.keycapLayout = id;
+    this.save('layout');
+    return true;
   },
 
   totals() {

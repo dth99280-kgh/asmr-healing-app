@@ -855,6 +855,16 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:2px solid #ffb
 .quick .flag{position:absolute;top:5px;right:5px;margin-left:0;height:14px;padding:0 5px;font-size:7.5px}
 
 .switch-row{display:flex;gap:8px}
+.layout-row{display:flex;align-items:center;gap:6px;margin-top:8px;padding:0 2px}
+.layout-label{font-size:9.5px;font-weight:800;color:var(--ink-faint);letter-spacing:.06em;margin-right:2px;white-space:nowrap}
+.layout-btn{
+  flex:1;height:32px;border-radius:11px;
+  font-size:11px;font-weight:800;letter-spacing:-.02em;
+  background:rgba(255,255,255,.55);color:#9a8fa8;
+  border:1.5px solid transparent;transition:.2s var(--ease);
+}
+.layout-btn.is-on{background:#fff;color:#6b5a7e;border-color:rgba(190,170,235,.85);box-shadow:0 8px 16px -12px rgba(140,110,190,.9)}
+.layout-btn:active{transform:scale(.96)}
 .switch-btn{
   flex:1;height:40px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:6px;
   font-size:11.5px;font-weight:800;letter-spacing:-.02em;

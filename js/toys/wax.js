@@ -2,7 +2,7 @@
 
 import {
   softShadow, rgba, clamp, rand, mix,
-  createLayer, resizeLayer, ellipseGrad, grainTile, grainOver, ART,
+  createLayer, resizeLayer, ellipseGrad, grainTile, grainOver, ART, mulberry, withAlpha,
 } from '../draw.js';
 import { emit } from './act.js';
 
@@ -12,24 +12,28 @@ export const WAX_THEMES = [
     shell: ['#ffdccf', '#ffb7a2', '#e88d76'], deep: '#cf7360',
     glitter: ['#fff8dd', '#ffd9a0', '#ffffff', '#ffe9c4'],
     core: ['#ffffff', '#ffd9c6', '#ff9d84'], spark: '#ffe6a8',
+    fill: { id: 'cream', name: '자몽 크림', c1: '#fffdf6', c2: '#ffe9cf', c3: '#f8c9a4', speck: '#ffb98a' },
   },
   {
     id: 'aurora', name: '오로라', swatch: 'linear-gradient(150deg,#f4fffd,#8fded4)',
     shell: ['#e9fcf6', '#c3efe7', '#7fd0c6'], deep: '#4fb3ab',
     glitter: ['#ffffff', '#c9fff2', '#b9c8ff', '#e8fffb'],
     core: ['#ffffff', '#c8fff5', '#6fdccf'], spark: '#b9ffe9',
+    fill: { id: 'greentea', name: '그린티 크림', c1: '#fbfff6', c2: '#e2f6cf', c3: '#b7e29a', speck: '#7fae62' },
   },
   {
     id: 'cherry', name: '체리 소다', swatch: 'linear-gradient(150deg,#fff3f8,#ff9fb9)',
     shell: ['#ffe9f1', '#ffc2d6', '#f27fa6'], deep: '#d95f8b',
     glitter: ['#ffffff', '#ffd9e6', '#ffe9b0', '#fff'],
     core: ['#fff9fc', '#ffc6da', '#ff7fa6'], spark: '#ffe0ec',
+    fill: { id: 'jam', name: '체리 잼', c1: '#fff4f8', c2: '#ff9fbf', c3: '#d9305f', speck: '#8f1030' },
   },
   {
     id: 'starlight', name: '별빛', swatch: 'linear-gradient(150deg,#f6f2ff,#9d8bf0)',
     shell: ['#efe9ff', '#c9bcff', '#8e7cf0'], deep: '#6f5cd6',
     glitter: ['#fff5c2', '#ffffff', '#dcd4ff', '#ffe9a8'],
     core: ['#fffdf2', '#d8ccff', '#9d8cf5'], spark: '#fff0b8',
+    fill: { id: 'cream', name: '바닐라 크림', c1: '#fffef8', c2: '#fff3dc', c3: '#f3dcc0', speck: '#d9b98f' },
   },
   /* v1.3.6 — 이름 붙은 디자인 */
   {
@@ -37,18 +41,21 @@ export const WAX_THEMES = [
     shell: ['#eefbe0', '#c9efb4', '#88cc6a'], deep: '#5aa544',
     glitter: ['#fffef0', '#d8f7c4', '#ffffff', '#f0ffdd'],
     core: ['#ffffff', '#d6f5c2', '#8ad46a'], spark: '#f2ffcc', gloss: 1.1,
+    fill: { id: 'greentea', name: '청사과 그린티', c1: '#fbfff2', c2: '#e4f8c8', c3: '#b3df84', speck: '#79a94a' },
   },
   {
     id: 'rainbow', name: '레인보우', swatch: 'linear-gradient(120deg,#ffd6e6,#ffeaa8 35%,#cfe6ff 68%,#d6f7ea)',
     shell: ['#ffeaf3', '#e2ecff', '#bfe6dc'], deep: '#8bb6d6',
     glitter: ['#ffd9e6', '#fff2b8', '#cfe6ff', '#d6f7ea'],
     core: ['#fff6fb', '#ddf0ff', '#b7e8dc'], spark: '#ffe9a8', gloss: 1.3,
+    fill: { id: 'jam', name: '무지개 잼', c1: '#fff8fd', c2: '#ffc9dd', c3: '#e07fb2', speck: '#9c3f73' },
   },
   {
     id: 'choco', name: '두쫀쿠 초코', swatch: 'linear-gradient(150deg,#f6e3d0,#a9784f)',
     shell: ['#f6e3d0', '#e2bd99', '#a9784f'], deep: '#7d5433',
     glitter: ['#fff4dd', '#f0d2a8', '#ffe9c4', '#ffffff'],
     core: ['#fff6e8', '#e8c9a6', '#a97a52'], spark: '#ffdca8', gloss: 0.85,
+    fill: { id: 'cream', name: '초코 크림', c1: '#fff8ee', c2: '#e8c9a6', c3: '#a9784f', speck: '#6d4526' },
   },
 ];
 
@@ -58,6 +65,7 @@ const TAU = Math.PI * 2;
    (v1.3.3은 1.75 + 0.6 = 2.35초). 파편은 새 볼이 올라온 뒤에도 잠깐 남아 흩어진다. */
 const SHATTER_T = 0.58;
 const REFORM_T = 0.37;
+const COAT_T = 0.34;          // v1.3.7 — 재조형 시 코팅이 가장자리부터 덮이는 시간
 const SHARD_FADE_AT = 0.34;   // 파편이 흩날린 뒤 사라지기 시작하는 시점(초)
 
 /* 시안별 유리 껍질 재료 파라미터 — 겉면 연출 강도만 바꾼다 */
@@ -98,6 +106,12 @@ export class Wax {
     this.shake = 0;
     this.impacts = [];
     this.coreSeed = Math.random() * 10;
+
+    /* v1.3.7 — 껍질 속 내용물 · 재조형 코팅 트랜지션 */
+    this.coat = 1;            // 0(가장자리만) → 1(전부 덮임)
+    this.coatActive = false;
+    this.coatLayer = null;
+    this.insideVisible = false;
 
     /* 유리 껍질 정적 레이어 캐시 */
     this._artKey = '';
@@ -157,6 +171,9 @@ export class Wax {
     this.shatterT = 0;
     this.shake = 0;
     this.coreSeed = Math.random() * 10;
+    this.coat = 1;
+    this.coatActive = false;
+    this.insideVisible = false;
     this._seedGlitter();
   }
 
@@ -282,8 +299,10 @@ export class Wax {
         x: cx, y: cy,
         vx: Math.cos(mid) * sp + rand(-50, 50),
         vy: Math.sin(mid) * sp - rand(60, 210),
-        rot: 0, vr: rand(-7, 7), age: 0,
+        rot: 0, vr: rand(-9, 9), age: 0,
         poly: rel, life: 1,
+        seed: rand(0, TAU),
+        plate: true,
         tint: mix(T.shell[1], T.shell[2], Math.random()),
         edge: T.shell[0],
       };
@@ -320,13 +339,20 @@ export class Wax {
     } else if (this.phase === 'shatter') {
       this.shatterT -= dt;
       this.coreGlow = clamp(1 - this.shatterT / SHATTER_T, 0, 1);
+      this.insideVisible = true;
       if (this.shatterT <= 0) this._enterReform();
     } else if (this.phase === 'reform') {
       this.reformT -= dt;
       this.appear = Math.min(1, this.appear + dt * 4.6);
+      // 코팅이 가장자리에서 중심으로 덮인다 (0.34초)
+      this.coat = clamp(1 - Math.max(0, this.reformT) / REFORM_T, 0, 1);
+      this.coatActive = this.coat < 0.999;
       if (this.reformT <= 0) {
         this.phase = 'shell';
         this.appear = 1;
+        this.coat = 1;
+        this.coatActive = false;
+        this.insideVisible = false;
         this.taps = 0;
         this.prepMs = Math.round((this.t - this._shatterAt) * 1000);
       }
@@ -375,6 +401,9 @@ export class Wax {
     this.phase = 'reform';
     this.reformT = REFORM_T;
     this.appear = 0;
+    this.coat = 0;
+    this.coatActive = true;
+    this.insideVisible = true;
     this.cracks = [];
     this.damage = 0;
     this.impacts = [];
@@ -392,6 +421,9 @@ export class Wax {
     this.phase = 'shell';
     this.shatterT = 0;
     this.reformT = 0;
+    this.coat = 1;
+    this.coatActive = false;
+    this.insideVisible = false;
     this.appear = Math.max(this.appear, 0.45);
     this.cracks = [];
     this.damage = 0;
@@ -425,8 +457,8 @@ export class Wax {
       this._drawShell(ctx, T, R);
     }
 
-    if (this.phase === 'shatter' || (this.phase === 'shell' && this.damage > 0.75)) {
-      this._drawCore(ctx, T, R);
+    if (this.phase === 'shatter' || this.phase === 'reform' || (this.phase === 'shell' && this.damage > 0.75)) {
+      this._drawInside(ctx, T, R);
     }
 
     if (hasDebris && this.phase === 'shatter') this._drawDebris(ctx, T, R);
@@ -454,20 +486,53 @@ export class Wax {
     for (const s of this.shards) {
       ctx.save();
       ctx.translate(s.x, s.y);
-      ctx.rotate(s.rot);
       ctx.globalAlpha = Math.max(0, s.life);
+      /* v1.3.7 — 얇은 유리판: 회전하며 앞뒤로 뒤집히고, 면이 비스듬해지면
+         세로로 납작해져 판 두께가 보인다 */
+      const face = Math.cos(s.rot);
+      const flip = face >= 0 ? 1 : -1;
+      ctx.rotate(s.rot * 0.55 + (s.seed || 0));
+      ctx.scale(flip, 0.30 + 0.70 * Math.abs(face));
+
       const g = ctx.createLinearGradient(-R * 0.3, -R * 0.3, R * 0.3, R * 0.3);
-      g.addColorStop(0, T.shell[0]);
-      g.addColorStop(0.55, s.tint);
-      g.addColorStop(1, T.deep);
+      g.addColorStop(0, 'rgba(255,255,255,0.96)');
+      g.addColorStop(0.42, s.tint);
+      g.addColorStop(0.82, T.shell[1]);
+      g.addColorStop(1, T.shell[2]);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.moveTo(s.poly[0].x, s.poly[0].y);
       for (let i = 1; i < s.poly.length; i++) ctx.lineTo(s.poly[i].x, s.poly[i].y);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-      ctx.lineWidth = 1;
+
+      // 유리면을 가로지르는 반사 한 줄
+      ctx.save();
+      ctx.clip();
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      const w2 = R * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(-R * 0.34, R * 0.10);
+      ctx.lineTo(-R * 0.02, -R * 0.30);
+      ctx.lineTo(w2 - R * 0.02, -R * 0.30);
+      ctx.lineTo(w2 - R * 0.34, R * 0.10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 판 두께 — 아래 가장자리에 얇은 띠
+      ctx.globalAlpha = Math.max(0, s.life) * 0.7;
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(s.poly[0].x, s.poly[0].y);
+      for (let i = 1; i < s.poly.length; i++) ctx.lineTo(s.poly[i].x, s.poly[i].y);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.globalAlpha = Math.max(0, s.life) * 0.28;
+      ctx.strokeStyle = T.deep;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
       ctx.restore();
     }
@@ -491,7 +556,37 @@ export class Wax {
     /* 유리 껍질 — 정적 텍스처 1장 (두꺼운 테두리·굴절·환경 반사·스페큘러 스트라이프) */
     if (this.shellLayer) {
       const S = this.shellLayer.w;
-      ctx.drawImage(this.shellLayer.canvas, -S / 2, -S / 2, S, S);
+      if (this.phase === 'reform' && this.coatActive && this.coat < 0.999) {
+        /* v1.3.7 — 재조형 코팅: 가장자리 둘레부터 코팅이 입혀지고 가운데는 아직 속이 보인다 */
+        this.coatLayer = this.coatLayer || createLayer();
+        const cctx = resizeLayer(this.coatLayer, S, S, this.shellLayer.scale || 1);
+        cctx.drawImage(this.shellLayer.canvas, 0, 0, S, S);
+        const C = S / 2;
+        const inner = C * clamp(1 - this.coat, 0, 1);
+        cctx.globalCompositeOperation = 'destination-out';
+        const hole = cctx.createRadialGradient(C, C, 0, C, C, Math.max(0.5, inner));
+        hole.addColorStop(0, 'rgba(0,0,0,1)');
+        hole.addColorStop(0.82, 'rgba(0,0,0,1)');
+        hole.addColorStop(1, 'rgba(0,0,0,0)');
+        cctx.fillStyle = hole;
+        cctx.beginPath();
+        cctx.arc(C, C, Math.max(0.5, inner), 0, TAU);
+        cctx.fill();
+        cctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(this.coatLayer.canvas, -S / 2, -S / 2, S, S);
+        // 덮여 오는 코팅의 앞선 — 가장자리에 밝은 테
+        if (inner > 1 && inner < C * 0.98) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, inner, 0, TAU);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else {
+        ctx.drawImage(this.shellLayer.canvas, -S / 2, -S / 2, S, S);
+      }
     } else {
       ctx.fillStyle = T.shell[1];
       ctx.beginPath();
@@ -814,33 +909,125 @@ export class Wax {
     }
   }
 
-  _drawCore(ctx, T, R) {
-    const glow = this.phase === 'shatter' ? clamp(this.coreGlow * 1.4, 0, 1) : 0.35;
-    const pulse = 0.9 + 0.1 * Math.sin(this.t * 3 + this.coreSeed);
-    const rr = R * 0.62 * (this.phase === 'reform' ? 0.6 : 1);
+  /* v1.3.7 — 껍질 속 내용물: 디자인별 크림·잼·그린티가 파열과 함께 드러난다 */
+  _drawInside(ctx, T, R) {
+    const F = T.fill || {
+      id: 'cream', name: '크림', c1: '#fffdf6', c2: '#ffe9cf', c3: '#f8c9a4', speck: '#ffc08a',
+    };
+    const grow = this.phase === 'reform' ? clamp(0.55 + this.coat * 0.45, 0.55, 1) : 1;
+    const glow = this.phase === 'shatter' ? clamp(this.coreGlow * 1.3, 0.2, 1) : (this.phase === 'reform' ? 0.55 : 0.30);
+    const rr = R * 0.80 * grow;
+    const pulse = 0.98 + 0.02 * Math.sin(this.t * 2.6 + this.coreSeed);
 
     ctx.save();
-    ctx.shadowColor = rgba(T.spark, 0.9);
-    ctx.shadowBlur = 40 * glow;
-    const g = ctx.createRadialGradient(-rr * 0.3, -rr * 0.34, rr * 0.05, 0, 0, rr * 1.15);
-    g.addColorStop(0, '#ffffff');
-    g.addColorStop(0.42, T.core[1]);
-    g.addColorStop(0.85, T.core[2]);
-    g.addColorStop(1, rgba(T.core[2], 0.55));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, rr * pulse, 0, TAU);
-    ctx.fill();
+    // 내용물 뒤의 은은한 빛 — 껍질 틈으로 새어 나오는 빛
+    ctx.shadowColor = rgba(T.spark, 0.85);
+    ctx.shadowBlur = 32 * glow;
 
-    // 속 반짝이
+    // 내용물 덩어리 — 살짝 일그러진 둥근 크림·잼
+    const path = () => {
+      const n = 30;
+      ctx.beginPath();
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * TAU;
+        const wob = 1
+          + Math.sin(a * 3 + this.coreSeed) * 0.022
+          + Math.cos(a * 5 - this.coreSeed * 1.7) * 0.014;
+        const x = Math.cos(a) * rr * wob * pulse;
+        const y = Math.sin(a) * rr * wob * 0.96 * pulse;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    };
+    path();
+
+    const g = ctx.createRadialGradient(-rr * 0.28, -rr * 0.34, rr * 0.04, 0, 0, rr * 1.14);
+    if (F.id === 'jam') {
+      g.addColorStop(0, '#fff7fb');
+      g.addColorStop(0.16, F.c1);
+      g.addColorStop(0.55, F.c2);
+      g.addColorStop(0.9, F.c3);
+      g.addColorStop(1, mix(F.c3, T.deep, 0.30));
+    } else if (F.id === 'greentea') {
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.20, F.c1);
+      g.addColorStop(0.60, F.c2);
+      g.addColorStop(0.92, F.c3);
+      g.addColorStop(1, mix(F.c3, T.deep, 0.24));
+    } else {
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.24, F.c1);
+      g.addColorStop(0.64, F.c2);
+      g.addColorStop(0.94, F.c3);
+      g.addColorStop(1, mix(F.c3, T.deep, 0.20));
+    }
+    ctx.fillStyle = g;
+    ctx.fill();
     ctx.shadowBlur = 0;
-    for (let i = 0; i < 14; i++) {
-      const a = this.coreSeed + i * 2.399 + this.t * 0.4;
+
+    // 내용물 질감 — 잼 씨앗 · 그린티 잎 · 크림 알갱이
+    ctx.save();
+    path();
+    ctx.clip();
+    const rnd = mulberry(900 + this.theme * 31);
+    const cnt = F.id === 'jam' ? 26 : F.id === 'greentea' ? 30 : 34;
+    for (let i = 0; i < cnt; i++) {
+      const a = rnd() * TAU;
+      const d = Math.sqrt(rnd()) * 0.84 * rr;
+      const x = Math.cos(a) * d;
+      const y = Math.sin(a) * d * 0.94;
+      const sz = rr * (0.016 + rnd() * 0.038);
+      ctx.globalAlpha = 0.22 + rnd() * 0.42;
+      ctx.fillStyle = F.speck;
+      ctx.beginPath();
+      if (F.id === 'greentea') {
+        ctx.ellipse(x, y, sz * 1.9, sz * 0.85, rnd() * Math.PI, 0, TAU);
+      } else if (F.id === 'jam') {
+        ctx.ellipse(x, y, sz * 1.25, sz * 0.95, rnd() * Math.PI, 0, TAU);
+      } else {
+        ctx.arc(x, y, sz, 0, TAU);
+      }
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 크림은 휘저은 소용돌이 두 줄
+    if (F.id === 'cream') {
+      ctx.strokeStyle = withAlpha('#ffffff', 0.34);
+      ctx.lineWidth = Math.max(1.2, rr * 0.045);
+      for (let k = 0; k < 2; k++) {
+        ctx.beginPath();
+        const a0 = this.coreSeed + k * 2.1;
+        ctx.arc(0, 0, rr * (0.34 + k * 0.26), a0, a0 + 1.5);
+        ctx.stroke();
+      }
+    }
+
+    // 내용물 표면 윤기
+    ellipseGrad(ctx, -rr * 0.30, -rr * 0.34, rr * 0.34, rr * 0.22, [
+      [0, 'rgba(255,255,255,0.85)'],
+      [0.5, 'rgba(255,255,255,0.24)'],
+      [1, 'rgba(255,255,255,0)'],
+    ]);
+    // 껍질에 닿는 가장자리 그늘 — 내용물이 껍질 안쪽에 앉아 있다
+    const rim = ctx.createRadialGradient(0, 0, rr * 0.66, 0, 0, rr * 1.02);
+    rim.addColorStop(0, rgba(T.deep, 0));
+    rim.addColorStop(0.7, rgba(T.deep, 0.05));
+    rim.addColorStop(1, rgba(T.deep, 0.18));
+    ctx.fillStyle = rim;
+    path();
+    ctx.fill();
+    ctx.restore();
+
+    // 떠다니는 작은 반짝이 — 잼·크림 속 기포
+    ctx.shadowBlur = 0;
+    for (let i = 0; i < 10; i++) {
+      const a = this.coreSeed + i * 2.399 + this.t * 0.35;
       const rad = rr * (0.2 + ((i * 37) % 70) / 100);
       const x = Math.cos(a) * rad, y = Math.sin(a) * rad * 0.95;
-      const s = (1.2 + ((i * 13) % 10) / 6) * (0.7 + 0.5 * Math.sin(this.t * 3 + i));
+      const s = (1 + ((i * 13) % 8) / 6) * (0.7 + 0.5 * Math.sin(this.t * 3 + i));
       ctx.fillStyle = i % 3 === 0 ? '#ffffff' : T.spark;
-      ctx.globalAlpha = 0.85;
+      ctx.globalAlpha = 0.55 * glow;
       ctx.beginPath();
       ctx.arc(x, y, s, 0, TAU);
       ctx.fill();
@@ -876,6 +1063,13 @@ export class Wax {
       prepMs: this.prepMs == null ? -1 : this.prepMs,
       taps: this.taps,
       theme: this.themeInfo.id,
+      inside: (this.themeInfo.fill || {}).id || null,
+      insideName: (this.themeInfo.fill || {}).name || null,
+      insideVisible: !!this.insideVisible,
+      coat: +this.coat.toFixed(3),
+      coatActive: !!this.coatActive,
+      coatMs: Math.round(COAT_T * 1000),
+      plates: this.shards.filter((s) => s.plate).length,
     };
   }
 }

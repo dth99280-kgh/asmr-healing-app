@@ -50,6 +50,8 @@ export const SQUISHY_THEMES = [
 
 const N = 18;
 const TAU = Math.PI * 2;
+/* 당김 배율 — 손가락 이동 1px당 늘어남. 크게 하면 화면 끝까지 뻗는다 */
+const PULL_GAIN = 1.52;
 
 /* 시안별 재료 파라미터 — 렌더 강도만 바꾼다 */
 const ART_STYLE = {
@@ -120,7 +122,9 @@ export class Squishy {
     this.w = w; this.h = h;
     this.cx = w / 2;
     this.cy = h * 0.47;
-    this.R = Math.min(w * 0.30, h * 0.255);
+    /* v1.3.7 — 기본 반지름 비율을 낮춰 가로로 더 멀리 늘어날 자리를 만든다.
+       가로 reach 1.8~2.0R (v1.3.6은 1.37R), 세로는 2.4R 이상 그대로. */
+    this.R = Math.min(w * 0.232, h * 0.205);
     if (!this.pts.length) this._initPoints();
     else {
       const s = this.R / prevR;
@@ -209,7 +213,7 @@ export class Squishy {
     // 잡은 점에서 손가락까지 — 이 길이만큼 쭉 늘어난다
     let px = lx - d.sx, py = ly - d.sy;
     const pl = Math.hypot(px, py);
-    const maxPull = R * 1.95;
+    const maxPull = R * 2.10;
     if (pl > maxPull) { px = (px / pl) * maxPull; py = (py / pl) * maxPull; }
     d.tx = px; d.ty = py;
     if (pl > R * 0.06) d.stretch = true;
@@ -317,7 +321,8 @@ export class Squishy {
         const rx = ux >= 0 ? (this.w - this.cx - 14) : (this.cx - 14);
         const ry = uy >= 0 ? (this.h - this.cy - 14) : (this.cy - 14);
         const room = 1 / Math.hypot(ux / Math.max(24, rx), uy / Math.max(24, ry));
-        const maxLen = Math.max(0, (room - R * 0.92) / 1.35);
+        // 화면 끝까지 남은 여유를 1.7배 늘어남으로 환산 — 끝이 테두리에 닿지 않게
+        const maxLen = Math.max(0, (room - R * 0.92) / PULL_GAIN);
         if (pl > maxLen) {
           d.tx = ux * maxLen;
           d.ty = uy * maxLen;
@@ -327,7 +332,8 @@ export class Squishy {
       if (Math.hypot(d.pullX, d.pullY) > R * 0.05) pullN++;
     }
     this.elong = pullMax / R;
-    const shrink = 1 - 0.24 * Math.min(1.4, this.elong);
+    // v1.3.7 — 부피 보존으로 몸통이 가늘어지는 폭을 줄여, 늘어난 끝이 더 멀리 뻗게
+    const shrink = 1 - 0.10 * Math.min(1.4, this.elong);
     const neckDamp = 1 / Math.sqrt(Math.max(1, pullN));
 
     const cap = R * 2.6;
@@ -366,7 +372,7 @@ export class Squishy {
           const align = clamp((tx / bl) * ux + (ty / bl) * uy, 0, 1);
           const w = Math.pow(align, 2.6);
           const grip = Math.min(1, Math.max(0, d.depth));
-          const amt = pullLen * 1.35 * w * grip;
+          const amt = pullLen * PULL_GAIN * w * grip;
           tx += ux * amt;
           ty += uy * amt;
           // 끝으로 갈수록 옆을 모아 뾰족한 손가락 모양으로 — 늘어난 끝이 넙적하지 않게
@@ -1024,6 +1030,13 @@ export class Squishy {
     const blink = this.blink > 0.55;
 
     ctx.save();
+    // v1.3.7 — 몸통이 가로로 늘어나면 눈·입도 살짝 따라 늘어나고 당긴 쪽으로 기운다
+    const fs = this._faceStretch();
+    if (fs.sx !== 1 || fs.sy !== 1 || fs.dx || fs.dy) {
+      ctx.translate(cx + fs.dx, cy + fs.dy);
+      ctx.scale(fs.sx, fs.sy);
+      ctx.translate(-cx, -cy);
+    }
     ctx.lineCap = 'round';
     ctx.strokeStyle = T.eye;
     ctx.fillStyle = T.eye;
@@ -1104,6 +1117,22 @@ export class Squishy {
   }
 
   /* 렌더 계측 (진단용) */
+  _faceStretch() {
+    const e = clamp(this.elong || 0, 0, 1.4);
+    if (e < 0.05) return { sx: 1, sy: 1, dx: 0, dy: 0 };
+    let ux = 0, uy = 0, n = 0;
+    for (const d of this.dents.values()) {
+      const pl = Math.hypot(d.pullX, d.pullY);
+      if (pl > this.R * 0.03) { ux += d.pullX / pl; uy += d.pullY / pl; n++; }
+    }
+    if (n) { ux /= n; uy /= n; }
+    const k = Math.min(1, e);
+    const sx = 1 + 0.13 * k * (0.55 + 0.45 * Math.abs(ux));
+    const sy = 1 - 0.07 * k * (0.55 + 0.45 * Math.abs(ux));
+    return { sx, sy, dx: ux * this.R * 0.05 * k, dy: uy * this.R * 0.035 * k };
+  }
+
+  /* 렌더 계측 (진단용) */
   artPerf() {
     return {
       variant: ART.get(),
@@ -1140,6 +1169,7 @@ export class Squishy {
       points: this.pts.length,
       R: Math.round(this.R),
       presses: this.pressCount,
+      face: (() => { const f = this._faceStretch(); return [+f.sx.toFixed(3), +f.sy.toFixed(3)]; })(),
     };
   }
 }

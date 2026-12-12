@@ -1,6 +1,9 @@
 /* bubble.js — 뽁뽁이: 에어캡 시트 · 드래그로 연속 파열 · 쭈그러진 자국 */
 
-import { roundRect, softShadow, rgba, clamp } from '../draw.js';
+import {
+  roundRect, softShadow, rgba, clamp,
+  createLayer, resizeLayer, grainTile, grainOver, ART,
+} from '../draw.js';
 import { emit } from './act.js';
 
 export const BUBBLE_THEMES = [
@@ -44,6 +47,13 @@ export const BUBBLE_THEMES = [
 
 const TAU = Math.PI * 2;
 
+/* 시안별 비닐 재료 — v1.3.7에서 6종에 같은 결을 입힌다 */
+const BUBBLE_STYLE = {
+  A: { gloss: 0.85, grain: 0.060, form: 0.70, spec: 0.80 },
+  B: { gloss: 1.15, grain: 0.045, form: 1.00, spec: 1.00 },
+  C: { gloss: 1.30, grain: 0.036, form: 1.05, spec: 1.08 },
+};
+
 /* 준비 대기(v1.3.4) — 전부 터뜨린 뒤 새 시트까지 0.8초(v1.3.3은 2.1초) */
 const ALL_WAIT = 0.8;
 const PREP_LABEL_AT = 0.35;
@@ -75,12 +85,20 @@ export class Bubblewrap {
     this.flash = 0;
     this.sprites = null;
     this.spriteR = 0;
+
+    /* v1.3.7 — 정적 아트 레이어 캐시 */
+    this._artKey = '';
+    this.sheetLayer = null;
+    this.builds = 0;
+    this.lastBuildMs = 0;
+    this.drawMs = 0;
   }
 
   get themeInfo() { return BUBBLE_THEMES[this.theme]; }
 
   setTheme(i) {
     this.theme = ((i % BUBBLE_THEMES.length) + BUBBLE_THEMES.length) % BUBBLE_THEMES.length;
+    this._artKey = '';
     this._buildSprites(true);
   }
 
@@ -121,6 +139,7 @@ export class Bubblewrap {
       }
     }
     this._buildSprites();
+    this._artKey = '';
   }
   resize(w, h) { this.layout(w, h); }
 
@@ -135,9 +154,13 @@ export class Bubblewrap {
 
   _renderSprites(r) {
     const T = this.themeInfo;
+    const P = this._style();
+    const gloss = clamp((T.gloss ?? 1) * P.gloss, 0.6, 1.5);
     const pad = r * 0.9;
     const size = (r + pad) * 2;
-    const dpr = 2.5;
+    const dpr = typeof window !== 'undefined'
+      ? clamp((window.devicePixelRatio || 1), 2, 3) * 1.1
+      : 2.5;
     const mk = () => {
       const c = document.createElement('canvas');
       c.width = Math.ceil(size * dpr);
@@ -183,7 +206,7 @@ export class Bubblewrap {
       x.beginPath();
       x.ellipse(-r * 0.32, -r * 0.36, r * 0.26, r * 0.16, -0.55, 0, TAU);
       x.fill();
-      x.fillStyle = 'rgba(255,255,255,0.7)';
+      x.fillStyle = `rgba(255,255,255,${0.7 * gloss})`;
       x.beginPath();
       x.ellipse(-r * 0.44, -r * 0.50, r * 0.10, r * 0.06, -0.55, 0, TAU);
       x.fill();
@@ -360,55 +383,23 @@ export class Bubblewrap {
   }
 
   /* ── 렌더 ───────────────────────────────────────── */
+  /* ══════════════════════════════════════════════════
+     렌더 — 비닐 시트와 버블 스프라이트는 한 번만 굽고 매 프레임 drawImage.
+     ══════════════════════════════════════════════════ */
   draw(ctx) {
     const s = this.sheet;
     if (!s || !this.sprites) return;
     const T = this.themeInfo;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    this._ensureArt();
+    const built = !!this.justBuilt;
+    this.justBuilt = false;
 
-    // 시트 그림자
+    // 시트 그림자 — 비닐이 바닥에 놓인 접지
     softShadow(ctx, s.x + s.w / 2, s.y + s.h + 12, s.w * 0.47, 16, 0.13);
+    softShadow(ctx, s.x + s.w / 2, s.y + s.h + 5, s.w * 0.42, 8, 0.09);
 
-    // 필름
-    const fg = ctx.createLinearGradient(s.x, s.y, s.x + s.w * 0.6, s.y + s.h);
-    fg.addColorStop(0, T.film1);
-    fg.addColorStop(0.45, T.film2);
-    fg.addColorStop(1, T.film3);
-    ctx.fillStyle = fg;
-    roundRect(ctx, s.x, s.y, s.w, s.h, s.r);
-    ctx.fill();
-
-    ctx.save();
-    roundRect(ctx, s.x, s.y, s.w, s.h, s.r);
-    ctx.clip();
-    // 필름 광택
-    const sh = ctx.createLinearGradient(s.x, s.y, s.x + s.w, s.y + s.h * 0.7);
-    sh.addColorStop(0, 'rgba(255,255,255,0.85)');
-    sh.addColorStop(0.35, 'rgba(255,255,255,0.12)');
-    sh.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = sh;
-    ctx.fillRect(s.x, s.y, s.w, s.h);
-    // 가장자리 그늘
-    const eg = ctx.createLinearGradient(s.x, s.y + s.h * 0.7, s.x, s.y + s.h);
-    eg.addColorStop(0, 'rgba(255,255,255,0)');
-    eg.addColorStop(1, rgba(T.deep, 0.12));
-    ctx.fillStyle = eg;
-    ctx.fillRect(s.x, s.y + s.h * 0.7, s.w, s.h * 0.3);
-    // 필름 주름
-    ctx.strokeStyle = 'rgba(255,255,255,0.32)';
-    ctx.lineWidth = 1;
-    for (let i = 1; i < 4; i++) {
-      const yy = s.y + (s.h / 4) * i;
-      ctx.beginPath();
-      ctx.moveTo(s.x + 6, yy);
-      ctx.bezierCurveTo(s.x + s.w * 0.33, yy - 7, s.x + s.w * 0.66, yy + 7, s.x + s.w - 6, yy - 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.lineWidth = 1.4;
-    roundRect(ctx, s.x + 0.7, s.y + 0.7, s.w - 1.4, s.h - 1.4, s.r);
-    ctx.stroke();
+    if (this.sheetLayer) ctx.drawImage(this.sheetLayer.canvas, s.x, s.y, s.w, s.h);
 
     // 버블
     const sp = this.sprites;
@@ -477,6 +468,132 @@ export class Bubblewrap {
       ctx.fillRect(s.x - 30, s.y - 30, s.w + 60, s.h + 60);
       ctx.restore();
     }
+
+    if (t0 && !built) {
+      const dt = performance.now() - t0;
+      this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
+    }
+  }
+
+  /* ── 정적 아트 레이어 ─────────────────────────────── */
+  _ensureArt() {
+    const s = this.sheet;
+    if (!s || !this.w || !this.sprites) return;
+    const key = `${ART.variant}|${this.theme}|${Math.round(s.w)}x${Math.round(s.h)}|${Math.round(this.cell)}`;
+    if (key === this._artKey && this.sheetLayer) return;
+    this._artKey = key;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+    const ss = clamp(dpr, 2, 3) * 1.1;
+
+    this.sheetLayer = this.sheetLayer || createLayer();
+    this._paintSheet(resizeLayer(this.sheetLayer, s.w, s.h, ss), s.w, s.h, ss);
+
+    if (t0) {
+      this.lastBuildMs = performance.now() - t0;
+      this.builds += 1;
+    }
+    this.justBuilt = true;
+  }
+
+  _style() {
+    return BUBBLE_STYLE[ART.variant] || BUBBLE_STYLE.B;
+  }
+
+  _paintSheet(ctx, w, h, ss) {
+    const T = this.themeInfo;
+    const P = this._style();
+    const gloss = clamp((T.gloss ?? 1) * P.gloss, 0.6, 1.5);
+    const r = this.sheet.r;
+
+    // 필름 바탕
+    const fg = ctx.createLinearGradient(0, 0, w * 0.6, h);
+    fg.addColorStop(0, T.film1);
+    fg.addColorStop(0.45, T.film2);
+    fg.addColorStop(1, T.film3);
+    ctx.fillStyle = fg;
+    roundRect(ctx, 0, 0, w, h, r);
+    ctx.fill();
+
+    ctx.save();
+    roundRect(ctx, 0, 0, w, h, r);
+    ctx.clip();
+
+    // 비닐 광택 — 시트를 가로지르는 넓은 반사
+    const sh = ctx.createLinearGradient(0, 0, w, h * 0.7);
+    sh.addColorStop(0, `rgba(255,255,255,${0.80 * gloss})`);
+    sh.addColorStop(0.32, 'rgba(255,255,255,0.12)');
+    sh.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sh;
+    ctx.fillRect(0, 0, w, h);
+
+    // 얇은 비닐 하이라이트 줄 — 필름이 접히며 반사되는 선
+    ctx.save();
+    ctx.globalAlpha = clamp(0.34 * gloss, 0, 1);
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.02, h * 0.16);
+    ctx.bezierCurveTo(w * 0.36, h * 0.11, w * 0.68, h * 0.20, w * 0.98, h * 0.13);
+    ctx.stroke();
+    ctx.globalAlpha = clamp(0.20 * gloss, 0, 1);
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.02, h * 0.30);
+    ctx.bezierCurveTo(w * 0.34, h * 0.26, w * 0.70, h * 0.33, w * 0.98, h * 0.27);
+    ctx.stroke();
+    ctx.restore();
+
+    // 가장자리 그늘
+    const eg = ctx.createLinearGradient(0, h * 0.7, 0, h);
+    eg.addColorStop(0, 'rgba(255,255,255,0)');
+    eg.addColorStop(1, rgba(T.deep, 0.12));
+    ctx.fillStyle = eg;
+    ctx.fillRect(0, h * 0.7, w, h * 0.3);
+
+    // 필름 주름
+    ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const yy = (h / 4) * i;
+      ctx.beginPath();
+      ctx.moveTo(6, yy);
+      ctx.bezierCurveTo(w * 0.33, yy - 7, w * 0.66, yy + 7, w - 6, yy - 2);
+      ctx.stroke();
+    }
+
+    // 비닐 그레인 — 아주 미세한 결
+    const tile = grainTile({ size: 160, cell: clamp(Math.round(ss * 1.5), 2, 8), seed: 401 + this.theme * 7 });
+    grainOver(ctx, tile, P.grain, 'overlay');
+
+    // 안쪽 접지 그늘 — 시트가 바닥에 눌린 느낌
+    const foot = ctx.createLinearGradient(0, h * 0.88, 0, h);
+    foot.addColorStop(0, rgba(T.deep, 0));
+    foot.addColorStop(1, rgba(T.deep, 0.10 * P.form));
+    ctx.fillStyle = foot;
+    ctx.fillRect(0, h * 0.88, w, h * 0.12);
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1.4;
+    roundRect(ctx, 0.7, 0.7, w - 1.4, h - 1.4, r);
+    ctx.stroke();
+  }
+
+  /* 렌더 계측 (진단용) */
+  artPerf() {
+    return {
+      variant: ART.get(),
+      theme: this.themeInfo.id,
+      canvas: [Math.round(this.w), Math.round(this.h)],
+      cell: +this.cell.toFixed(1),
+      builds: this.builds,
+      lastBuildMs: Math.round(this.lastBuildMs * 100) / 100,
+      drawMs: Math.round(this.drawMs * 100) / 100,
+      layerPx: this.sheetLayer ? [this.sheetLayer.canvas.width, this.sheetLayer.canvas.height] : null,
+      spritePx: this.sprites ? [this.sprites.up.width, this.sprites.up.height] : null,
+      gloss: +(((this.themeInfo.gloss ?? 1) * this._style().gloss)).toFixed(2),
+    };
   }
 
   debug() {
