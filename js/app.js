@@ -1,12 +1,15 @@
 /* app.js — 화면 라우팅 · 플레이 루프 · 입력 · PWA 등록 */
 
 import { store } from './store.js';
-import { audio } from './audio.js';
+import { audio, SOUND_THEMES } from './audio.js';
 import { ART } from './draw.js';
 import { drawStage, stageInfo } from './stage.js';
 import { TOYS, toyById, createToy, themeList, themeIndexOf } from './toys/index.js';
 import { SWITCHES, KEYCAP_LAYOUTS } from './toys/keycap.js';
 import { isNewDesign, shortName } from './showcase.js';
+import { photoTexture } from './photo.js';
+import { SquishyJump } from './game.js';
+import { VIB, VIB_GUIDE, patternFor, makeHaptic, vibrate } from './haptics.js';
 import * as screens from './screens.js';
 
 /* ── 오류 수집 (검증용) ───────────────────────────────── */
@@ -18,35 +21,10 @@ window.addEventListener('unhandledrejection', (e) => {
   window.__ASMR_ERRORS.push('unhandledrejection: ' + String(e.reason && e.reason.message || e.reason));
 });
 
-/* ── 진동 ─────────────────────────────────────────────── */
-const VIB = {
-  press: 12,
-  drag: 6,
-  release: 9,
-  crack: 14,
-  crackHard: [16, 24, 20],
-  shatter: [26, 36, 18, 46, 30],
-  keytap: 7,
-  'keytap-blue': [8, 14, 10],     // 청축: 짧고 강한 두 번
-  'keytap-red': 6,                // 적축: 한 번 부드럽게
-  'keytap-brown': 12,             // 갈축: 중간 한 번
-  'keytap-topre': [20, 20, 24],   // 무접점: 길고 무르게 두 번
-  soft: 5,
-  pop: 7,
-  snap: [10, 22, 14],
-  slice: 5,
-  carve: 4,
-  cut: [8, 26, 12],   // 모래 관통 — 낮고 긴 사르르
-  jelly: 9,
-};
-
-function haptic(kind) {
-  if (!store.state.settings.vibrate) return;
-  if (typeof navigator.vibrate !== 'function') return;
-  const v = VIB[kind];
-  if (!v) return;
-  try { navigator.vibrate(v); } catch (e) { /* noop */ }
-}
+/* ── 진동 (v1.3.8 — 상황별 패턴 테이블은 js/haptics.js) ───── */
+const vibOn = () => store.state.settings.vibrate !== false;
+const haptic = makeHaptic({ type: null, enabled: vibOn });
+const toyHaptic = (type) => makeHaptic({ type, enabled: vibOn });
 
 /* ── 1단계: 연타 콤보 ─────────────────────────────────── */
 const COMBO_WINDOW = 350;      // 이 안에 다음 입력이 오면 콤보 +1
@@ -68,6 +46,7 @@ const ACTION_WORDS = {
   bubble: { pop: ['뽁'], pop3: ['톡톡'] },
   sand: { dig: ['사삭'], cut: ['사르르'] },
   jelly: { press: ['탱글'], wobble: ['말랑'] },
+  jump: { jump: ['폴짝'], clear: ['통과'], speed: ['빠르게'], bump: ['말랑'] },
 };
 
 /* 콤보는 이산 행동에서만 +1 — 늘리기·끌기의 move 샘플로는 오르지 않는다 */
@@ -399,6 +378,11 @@ const playBottom = $('#play-bottom');
 const playGlow = $('#play-glow');
 const toastWrap = $('#toast-wrap');
 const modalBack = $('#modal-back');
+/* v1.3.8 — 미니게임 「말랑이 점프」 */
+const gameEl = $('#game');
+const gameStageEl = $('#game-stage');
+const gameCanvas = $('#game-canvas');
+const gameCtx = gameCanvas ? gameCanvas.getContext('2d', { alpha: true }) : null;
 
 /* ── 상태 ─────────────────────────────────────────────── */
 let current = 'home';
@@ -415,12 +399,18 @@ let canvasW = 0;
 let canvasH = 0;
 let hintTimer = 0;
 let navReturn = 'select';
+let gameOpen = false;
+let gameToy = null;
+let gameW = 0;
+let gameH = 0;
+let gameFpsBuf = [];
 
 
 /* ── 오디오 설정 반영 ─────────────────────────────────── */
 function syncAudio() {
   audio.setVolume(store.state.settings.volume);
   audio.setEnabled(store.state.settings.sound);
+  audio.setSoundTheme(store.getSoundTheme());
 }
 
 /* ── 토스트 ───────────────────────────────────────────── */
@@ -482,8 +472,11 @@ function go(name, { force = false, from = null } = {}) {
 function mountHero() {
   const c = document.getElementById('hero-canvas');
   if (!c) return;
-  if (!heroToy) heroToy = createToy('squishy', { audio, haptic, theme: 0,
+  if (!heroToy) heroToy = createToy('squishy', { audio, haptic: toyHaptic('squishy'), theme: 0,
     onAction: (kind, info) => reportAction(heroToy, kind, info) });
+  if (heroToy && heroToy.setPhotoTexture) {
+    heroToy.setPhotoTexture(photoTexture.canvas, photoTexture.version, photoTexture.name);
+  }
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const rect = c.getBoundingClientRect();
   const w = Math.max(60, rect.width), h = Math.max(60, rect.height);
@@ -517,13 +510,16 @@ function mountPlay(meta) {
   const themeId = store.getTheme(meta.id);
   playToy = createToy(meta.id, {
     audio,
-    haptic,
+    haptic: toyHaptic(meta.id),
     theme: themeIndexOf(meta.id, themeId),
     switchType: store.state.keycapSwitch,
     layout: store.getKeycapLayout(),
     onAction: (kind, info) => reportAction(playToy, kind, info),
   });
   if (!playToy) return;
+  if (playToy.setPhotoTexture) {
+    playToy.setPhotoTexture(photoTexture.canvas, photoTexture.version, photoTexture.name);
+  }
   closeDesignSheet({ silent: true });
 
   $('#play-name').textContent = meta.name;
@@ -582,6 +578,214 @@ function closePlay({ fromHistory = false } = {}) {
   manageLoop();
 }
 
+/* ══════════ v1.3.8 — 사운드 테마 · 사진으로 내 말랑이 ══════════ */
+function applySoundTheme(id, { save = false } = {}) {
+  const applied = audio.setSoundTheme(id);
+  if (save) store.setSoundTheme(applied.id);
+  return applied.id;
+}
+
+function refreshSettings() {
+  if (current !== 'settings' || !bodies.settings) return;
+  screens.renderSettings(bodies.settings);
+  wireSettings();
+}
+
+/** 지금 사진 텍스처를 돌고 있는 말랑이들에 반영 */
+function applyPhotoTexture() {
+  for (const toy of [playToy, heroToy]) {
+    if (toy && toy.setPhotoTexture) {
+      toy.setPhotoTexture(photoTexture.canvas, photoTexture.version, photoTexture.name);
+    }
+  }
+}
+
+async function usePhotoFile(file) {
+  const res = await photoTexture.fromFile(file);
+  if (!res.ok) {
+    toast(res.reason === 'type'
+      ? '이미지 파일만 고를 수 있어요'
+      : '사진을 읽지 못했어요. 다른 사진으로 해보세요', 2200);
+    return res;
+  }
+  applyPhotoTexture();
+  if (store.getPhotoSave()) {
+    const s = photoTexture.save();
+    if (!s.ok) {
+      store.setPhotoSave(false);
+      toast('저장 공간이 부족해 기기에 저장하지 않았어요 · 이번에만 써요', 2800);
+    } else {
+      toast('사진을 말랑이에 얹고 기기에 저장했어요', 2000);
+    }
+  } else {
+    toast('사진을 말랑이에 얹었어요 · 이번에만 써요', 2000);
+  }
+  refreshSettings();
+  haptic('reward');
+  return res;
+}
+
+function revertPhotoTexture() {
+  photoTexture.revert();
+  store.setPhotoSave(false);
+  applyPhotoTexture();
+  refreshSettings();
+  audio.uiPop();
+  haptic('soft');
+  toast('기본 질감으로 돌아갔어요', 1600);
+}
+
+/* ══════════ v1.3.8 — 미니게임 「말랑이 점프」 ══════════ */
+function hideGameResult() {
+  const panel = document.getElementById('game-result');
+  if (!panel) return;
+  panel.classList.remove('is-on');
+  panel.setAttribute('aria-hidden', 'true');
+}
+
+function paintGameBest(best) {
+  document.querySelectorAll('[data-best-jump]').forEach((el) => {
+    el.textContent = best > 0 ? `${best}m` : '기록 없음';
+  });
+  const homeBest = document.getElementById('home-jump-best');
+  if (homeBest) homeBest.textContent = best > 0 ? `최고 ${best}m` : '첫 판이에요';
+}
+
+function paintGameHud(h) {
+  const sc = document.getElementById('game-score');
+  if (sc) sc.textContent = String(h.score);
+  const cb = document.getElementById('game-combo');
+  if (cb) {
+    cb.textContent = h.combo > 1 ? `${h.combo} 콤보` : '';
+    cb.classList.toggle('is-on', h.combo > 1);
+  }
+  const ht = document.getElementById('game-hearts');
+  if (ht && h.hearts !== undefined) {
+    const max = h.maxHearts || 3;
+    const key = `${h.hearts}/${max}`;
+    if (ht.dataset.state !== key) {
+      ht.dataset.state = key;
+      ht.innerHTML = Array.from({ length: max }, (_, i) =>
+        `<i class="gh-heart ${i < h.hearts ? 'is-on' : ''}"></i>`).join('');
+    }
+  }
+  const sp = document.getElementById('game-speed');
+  if (sp) {
+    const lvl = Math.max(1, Math.round((h.score || 0) / 60) + 1);
+    sp.textContent = `속도 ${lvl}`;
+  }
+}
+
+function endRound(result) {
+  const isBest = store.setBestJump(result.score);
+  const best = store.getBestJump();
+  paintGameBest(best);
+  const panel = document.getElementById('game-result');
+  if (!panel) return;
+  const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  set('gr-score', String(result.score));
+  set('gr-best', `${best}m`);
+  set('gr-combo', String(result.combo));
+  set('gr-note', result.reason === 'time' ? '60초를 가득 채웠어요' : '괜찮아요, 벌칙은 없어요');
+  const nw = document.getElementById('gr-new');
+  if (nw) nw.hidden = !(isBest && result.score > 0);
+  panel.classList.add('is-on');
+  panel.setAttribute('aria-hidden', 'false');
+  haptic(isBest && result.score > 0 ? 'success' : 'reward');
+}
+
+function startRound() {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  paintGameBest(store.getBestJump());
+  gameToy = new SquishyJump({
+    audio,
+    haptic: toyHaptic('jump'),
+    onAction: (kind, info) => reportAction(gameToy, kind, info),
+    onHud: (h) => paintGameHud(h),
+    onEnd: (r) => endRound(r),
+  });
+  resizeGameCanvas();
+  gameToy.start();
+  store.addJumpPlay();
+  paintGameHud({ score: 0, combo: 0, hearts: gameToy.hearts, maxHearts: gameToy.hearts, over: false, ms: 0 });
+  return gameToy;
+}
+
+function resizeGameCanvas() {
+  if (!gameCanvas || !gameCtx || !gameToy || !gameStageEl) return;
+  const rect = gameStageEl.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  gameW = Math.max(1, rect.width);
+  gameH = Math.max(1, rect.height);
+  gameCanvas.width = Math.round(gameW * dpr);
+  gameCanvas.height = Math.round(gameH * dpr);
+  gameCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  gameToy.resize(gameW, gameH);
+}
+
+function openGame() {
+  if (!gameEl || !gameCanvas || !gameCtx) return false;
+  audio.unlock();
+  gameOpen = true;
+  gameEl.classList.add('is-open');
+  gameEl.setAttribute('aria-hidden', 'false');
+  bindGameInput();
+  startRound();
+  requestAnimationFrame(() => { resizeGameCanvas(); manageLoop(); });
+  if (!history.state || !history.state.game) {
+    try { history.pushState({ game: 'jump' }, ''); } catch (e) { /* noop */ }
+  }
+  const hint = document.getElementById('game-hint');
+  if (hint) { hint.classList.remove('gone'); }
+  return true;
+}
+
+function closeGame({ fromHistory = false } = {}) {
+  if (!gameOpen) return;
+  gameOpen = false;
+  gameToy = null;
+  hideGameResult();
+  if (gameEl) {
+    gameEl.classList.remove('is-open');
+    gameEl.setAttribute('aria-hidden', 'true');
+  }
+  if (!fromHistory && history.state && history.state.game) {
+    try { history.back(); } catch (e) { /* noop */ }
+  }
+  if (current === 'home') mountHero();
+  manageLoop();
+}
+
+let gameBound = false;
+function bindGameInput() {
+  if (!gameCanvas || gameBound) return;
+  gameBound = true;
+  gameCanvas.style.touchAction = 'none';
+  const tap = (clientX, clientY, id) => {
+    if (!gameOpen || !gameToy) return;
+    if (gameToy.over) { startRound(); return; }
+    const r = gameCanvas.getBoundingClientRect();
+    inputHost = gameCanvas;
+    lastPt = { x: clientX - r.left, y: clientY - r.top };
+    gameToy.pointerDown(id, lastPt.x, lastPt.y);
+    const hint = document.getElementById('game-hint');
+    if (hint) hint.classList.add('gone');
+  };
+  gameCanvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    audio.unlock();
+    for (const t of e.changedTouches) tap(t.clientX, t.clientY, t.identifier);
+  }, { passive: false });
+  gameCanvas.addEventListener('pointerdown', (e) => {
+    if (TOUCH_MODE && e.pointerType === 'touch') return;
+    e.preventDefault();
+    audio.unlock();
+    tap(e.clientX, e.clientY, e.pointerId);
+  });
+  gameCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
 function updateFavButton() {
   const b = $('#play-fav');
   if (!b || !playId) return;
@@ -606,8 +810,10 @@ function resizePlayCanvas() {
 
 const ro = new ResizeObserver(() => {
   if (playOpen) { resizePlayCanvas(); manageLoop(); }
+  if (gameOpen) { resizeGameCanvas(); manageLoop(); }
 });
 ro.observe(stageEl);
+if (gameStageEl) ro.observe(gameStageEl);
 
 /* ── 입력 ─────────────────────────────────────────────── */
 bindToyInput(canvas, () => (playOpen ? playToy : null), {
@@ -700,6 +906,7 @@ function paintToyTabs() {
 
 /* ── 루프 ─────────────────────────────────────────────── */
 function activeToy() {
+  if (gameOpen && gameToy) return gameToy;
   if (playOpen) return playToy;
   if (current === 'home' && heroToy && document.getElementById('hero-canvas')) return heroToy;
   return null;
@@ -727,7 +934,18 @@ function tick(t) {
   const dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 1 / 60;
   lastT = t;
 
-  if (playOpen && playToy) {
+  if (gameOpen && gameToy && gameCtx) {
+    const d0 = performance.now();
+    gameCtx.clearRect(0, 0, gameW, gameH);
+    gameToy.update(dt);
+    gameToy.draw(gameCtx);
+    const dm = performance.now() - d0;
+    drawMs = drawMs ? drawMs * 0.9 + dm * 0.1 : dm;
+    gameFpsBuf.push(dt);
+    if (gameFpsBuf.length > 60) gameFpsBuf.shift();
+    const gsum = gameFpsBuf.reduce((a, b) => a + b, 0);
+    fps = gameFpsBuf.length / Math.max(0.0001, gsum);
+  } else if (playOpen && playToy) {
     const d0 = performance.now();
     ctx2d.clearRect(0, 0, canvasW, canvasH);
     drawStage(ctx2d, canvasW, canvasH, { variant: ART.variant });
@@ -981,6 +1199,76 @@ function wireSettings() {
     swV.setAttribute('aria-checked', String(next));
     if (next) haptic('press');
   });
+
+  /* v1.3.8 — 사운드 테마 선택·미리듣기 */
+  document.querySelectorAll('.snd-pick').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.sndtheme;
+      audio.unlock();
+      applySoundTheme(id, { save: true });
+      audio.previewTheme(id);
+      haptic('soft');
+      refreshSettings();
+    });
+  });
+  document.querySelectorAll('.snd-preview').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      audio.unlock();
+      audio.previewTheme(btn.dataset.sndplay);
+      btn.classList.remove('go');
+      void btn.offsetWidth;
+      btn.classList.add('go');
+      haptic('soft');
+    });
+  });
+
+  /* v1.3.8 — 진동 느껴보기 (지원하지 않는 기기는 조용히 안내만) */
+  const vt = document.getElementById('vib-test');
+  if (vt) vt.addEventListener('click', () => {
+    audio.unlock();
+    const p = patternFor(null, 'reward');
+    const ok = vibrate(p && p.value);
+    if (!ok) toast('이 기기는 진동을 지원하지 않아요', 1800);
+    else toast('보상 패턴을 울렸어요', 1200);
+    haptic('soft');
+  });
+
+  /* v1.3.8 — 사진으로 내 말랑이 */
+  const inp = document.getElementById('photo-input');
+  const pick = document.getElementById('photo-pick');
+  if (pick && inp) pick.addEventListener('click', () => { audio.unlock(); inp.click(); });
+  if (inp) inp.addEventListener('change', async () => {
+    const f = inp.files && inp.files[0];
+    inp.value = '';
+    if (!f) return;
+    await usePhotoFile(f);
+  });
+  const rev = document.getElementById('photo-revert');
+  if (rev) rev.addEventListener('click', () => revertPhotoTexture());
+  const psave = document.getElementById('photo-save');
+  if (psave) psave.addEventListener('click', () => {
+    const next = !store.getPhotoSave();
+    if (next && !photoTexture.active()) {
+      toast('먼저 사진을 골라주세요', 1600);
+      return;
+    }
+    store.setPhotoSave(next);
+    if (next) {
+      const s = photoTexture.save();
+      if (!s.ok) {
+        store.setPhotoSave(false);
+        toast('저장 공간이 부족해 기기에 저장하지 않았어요', 2400);
+      } else {
+        toast('이 기기에 사진을 저장했어요', 1600);
+      }
+    } else {
+      photoTexture.removeSaved();
+      toast('기기 저장을 끄고 이번 세션에서만 써요', 1800);
+    }
+    haptic('soft');
+    refreshSettings();
+  });
 }
 
 /* ── 모달 ─────────────────────────────────────────────── */
@@ -1000,10 +1288,13 @@ function closeModal() {
 
 /* ── 전역 클릭 위임 ───────────────────────────────────── */
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-tab],[data-toytab],[data-layout],[data-design-open],[data-design-close],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill');
+  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-tab],[data-toytab],[data-layout],[data-design-open],[data-design-close],[data-game],[data-game-close],[data-game-restart],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill,.game-card');
   if (!el) return;
   const id = el.id;
 
+  if ('game' in el.dataset) { openGame(); return; }
+  if ('gameClose' in el.dataset) { closeGame(); return; }
+  if ('gameRestart' in el.dataset) { startRound(); return; }
   if ('designOpen' in el.dataset) { openDesignSheet(); return; }
   if ('designClose' in el.dataset) { closeDesignSheet(); return; }
   if (id === 'design-back') { closeDesignSheet(); return; }
@@ -1031,6 +1322,7 @@ document.addEventListener('click', (e) => {
 
   switch (id) {
     case 'home-settings': go('settings'); break;
+    case 'game-back': closeGame(); break;
     case 'play-back': closePlay(); break;
     case 'play-reset':
       if (playToy) {
@@ -1070,10 +1362,13 @@ document.addEventListener('click', (e) => {
     audio.unlock();
     openModal({
       title: '정말 초기화할까요?',
-      desc: '누적 터치 수, 즐겨찾기, 설정이 모두 지워져요. 되돌릴 수 없어요.',
+      desc: '누적 터치 수, 즐겨찾기, 설정, 저장한 사진이 모두 지워져요. 되돌릴 수 없어요.',
       ok: '초기화',
       action: () => {
         store.reset();
+        photoTexture.revert();
+        applyPhotoTexture();
+        syncAudio();
         current = 'settings';
         renderScreen('settings');
         toast('모든 기록을 초기화했어요', 1800);
@@ -1086,13 +1381,14 @@ document.addEventListener('click', (e) => {
 /* 키보드 접근성 */
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (sheetOpen) closeDesignSheet();
+    if (gameOpen) closeGame();
+    else if (sheetOpen) closeDesignSheet();
     else if (!modalBack.hidden) closeModal();
     else if (playOpen) closePlay();
   }
   if ((e.key === 'Enter' || e.key === ' ') && document.activeElement) {
     const a = document.activeElement;
-    if (a.matches('.toy-card,.dex,.fav-card,.rec-card,.mini-card,.quick')) {
+    if (a.matches('.toy-card,.dex,.fav-card,.rec-card,.mini-card,.quick,.game-card')) {
       e.preventDefault();
       a.click();
     }
@@ -1100,7 +1396,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('popstate', () => {
-  if (playOpen) closePlay({ fromHistory: true });
+  if (gameOpen) closeGame({ fromHistory: true });
+  else if (playOpen) closePlay({ fromHistory: true });
 });
 
 window.addEventListener('resize', () => {
@@ -1156,6 +1453,13 @@ function boot() {
   syncAudio();
   go('home', { force: true });
   paintTabs();
+  paintGameBest(store.getBestJump());
+  // v1.3.8 — 기기에 저장해 둔 얼굴 사진이 있으면 말랑이에 다시 얹는다
+  if (store.getPhotoSave()) {
+    photoTexture.loadSaved().then((r) => {
+      if (r && r.ok) { applyPhotoTexture(); refreshSettings(); }
+    }).catch(() => { /* 저장된 사진 없음 */ });
+  }
   if (deepToy) requestAnimationFrame(() => { if (!playOpen) openToy(deepToy); });
 
   // 오디오 잠금 해제 (첫 제스처)
@@ -1183,7 +1487,7 @@ function boot() {
 
   window.__ASMR = {
     ready: true,
-    version: '1.3.7',
+    version: '1.3.8',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -1267,6 +1571,62 @@ function boot() {
         ids: list.map((t) => t.id),
       };
     },
+    /* v1.3.8 검증용 — 사운드 테마 */
+    soundThemes: () => SOUND_THEMES.map((t) => ({ id: t.id, name: t.name, sub: t.sub })),
+    soundTheme: () => audio.soundTheme(),
+    setSoundTheme: (id) => { const r = applySoundTheme(id, { save: true }); refreshSettings(); return r; },
+    previewSoundTheme: (id) => audio.previewTheme(id),
+    soundThemeButtons: () => [...document.querySelectorAll('#settings-body .snd-item')].map((b) => ({
+      id: b.dataset.snd,
+      on: b.classList.contains('is-on'),
+      picked: (b.querySelector('.snd-pick') || {}).getAttribute
+        ? b.querySelector('.snd-pick').getAttribute('aria-pressed') : null,
+      hasPreview: !!b.querySelector('.snd-preview'),
+    })),
+    /* v1.3.8 검증용 — 진동 패턴 */
+    vibGuide: () => VIB_GUIDE.map((g) => ({ ...g })),
+    vibFor: (type, kind) => patternFor(type, kind),
+    vibNote: () => {
+      const el = document.getElementById('vib-note');
+      return el ? el.textContent.trim() : '';
+    },
+    /* v1.3.8 검증용 — 사진 텍스처 */
+    photo: () => photoTexture.snapshot(),
+    photoPick: () => {
+      const i = document.getElementById('photo-input');
+      return i ? { accept: i.getAttribute('accept'), type: i.type } : null;
+    },
+    setPhotoFile: async (b64, name = 'test.png') => { /* 테스트용 직접 주입 */
+      const bin = atob(String(b64 || '').split(',').pop());
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const file = new File([arr], name, { type: 'image/png' });
+      return usePhotoFile(file);
+    },
+    clearPhoto: () => { revertPhotoTexture(); return photoTexture.snapshot(); },
+    photoSaveOption: () => ({ on: store.getPhotoSave(), saved: photoTexture.saved }),
+    setPhotoSaveOption: (on) => { store.setPhotoSave(!!on); return store.getPhotoSave(); },
+    squishyTexture: () => (playToy && playToy.textureInfo ? playToy.textureInfo() : null),
+    /* v1.3.8 검증용 — 미니게임 「말랑이 점프」 */
+    openGame: () => openGame(),
+    closeGame: () => { closeGame(); return gameOpen; },
+    gameRestart: () => { startRound(); return gameToy ? gameToy.debug() : null; },
+    game: () => (gameToy ? gameToy.debug() : null),
+    gameOpen: () => gameOpen,
+    gameBest: () => store.getBestJump(),
+    gameForceEnd: (reason = 'time') => (gameToy ? gameToy.forceEnd(reason) : null),
+    gameForceCollide: () => (gameToy ? gameToy.forceCollide() : null),
+    gameForceClear: () => (gameToy ? gameToy.forceClear() : null),
+    gameHud: () => ({
+      score: (document.getElementById('game-score') || {}).textContent || '',
+      combo: (document.getElementById('game-combo') || {}).textContent || '',
+      resultOn: !!(document.getElementById('game-result') || {}).classList
+        && document.getElementById('game-result').classList.contains('is-on'),
+      resultScore: (document.getElementById('gr-score') || {}).textContent || '',
+      resultBest: (document.getElementById('gr-best') || {}).textContent || '',
+      newMark: !(document.getElementById('gr-new') || {}).hidden,
+    }),
+    jumpPlays: () => Number(store.state.jumpPlays) || 0,
     store,
     toys: TOYS,
     errors: () => window.__ASMR_ERRORS.slice(),

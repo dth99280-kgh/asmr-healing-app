@@ -99,6 +99,11 @@ export class Squishy {
     this.seed = Math.random() * 6.28;
     this.wobble = Array.from({ length: N }, (_, i) => 1 + Math.sin(i * 2.37 + 1.1) * 0.005);
 
+    /* v1.3.8 — 사진으로 내 말랑이: 표면 텍스처(앱이 넘겨준다) */
+    this.texture = null;
+    this.textureVersion = 0;
+    this.textureName = '';
+
     /* 아트 레이어 캐시 (배경은 공용 스테이지가 담당) */
     this._toyKey = '';
     this.body = null;
@@ -116,6 +121,16 @@ export class Squishy {
     this._toyKey = ''; // 다음 프레임에 재질 텍스처 재생성
   }
   get themeInfo() { return SQUISHY_THEMES[this.theme]; }
+
+  /** 사진 텍스처 (null이면 기본 질감). 버전이 바뀌면 몸통 레이어를 다시 굽는다 */
+  setPhotoTexture(canvas, version = 0, name = '') {
+    const changed = this.texture !== (canvas || null) || this.textureVersion !== version;
+    this.texture = canvas || null;
+    this.textureVersion = version;
+    this.textureName = name || '';
+    if (changed) this._toyKey = '';
+    return !!this.texture;
+  }
 
   layout(w, h) {
     const prevR = this.R || 1;
@@ -483,10 +498,10 @@ export class Squishy {
     ctx.rotate(tilt);
     ctx.translate(-cx, -cy);
 
-    // 곰돌이 귀 (몸통 뒤)
-    if (T.deco === 'bear') this._drawEars(ctx, pts, T);
+    // 곰돌이 귀 (몸통 뒤) — 사진 질감일 때는 사진을 가리지 않게 생략
+    if (T.deco === 'bear' && !this.texture) this._drawEars(ctx, pts, T);
     // 복숭아 잎 (몸통 뒤에서 쑥) — 늘어나도 실제 몸통 꼭대기를 따라간다
-    if (T.deco === 'peach') this._drawLeaf(ctx, pts);
+    if (T.deco === 'peach' && !this.texture) this._drawLeaf(ctx, pts);
 
     /* 3) 몸통 — 실루엣으로 클립한 뒤 고해상도 텍스처를 변형 폭에 맞춰 늘려 그린다;
        크게 늘어난 끝까지 텍스처가 따라가 잘리거나 비지 않는다 */
@@ -541,7 +556,7 @@ export class Squishy {
     ctx.restore();
 
     // 딸기 스프링클 (몸통 위, 클립 안)
-    if (T.deco === 'sprinkle') {
+    if (T.deco === 'sprinkle' && !this.texture) {
       ctx.save();
       closedSpline(ctx, pts);
       ctx.clip();
@@ -549,8 +564,8 @@ export class Squishy {
       ctx.restore();
     }
 
-    // 민트 크림 토핑
-    if (T.deco === 'cream') this._drawCream(ctx, cx, cy, R, pts);
+    // 민트 크림 토핑 — 사진 위에는 얹지 않는다
+    if (T.deco === 'cream' && !this.texture) this._drawCream(ctx, cx, cy, R, pts);
 
     // 얼굴
     this._drawFace(ctx, cx, cy, R, T, pressed, P);
@@ -589,7 +604,7 @@ export class Squishy {
     const ss = clamp(dpr, 2, 3) * 1.15;   // 텍스처는 화면보다 1.15배 더 촘촘하게
 
     // 몸통 텍스처는 반지름이 1px 이상 변할 때만 재생성 (리사이즈 중 재생성 폭주 방지)
-    const toyKey = `${ART.variant}|${this.theme}|${Math.round(R)}`;
+    const toyKey = `${ART.variant}|${this.theme}|${Math.round(R)}|tex:${this.texture ? this.textureVersion : 'none'}`;
     if (toyKey === this._toyKey) return;
 
     const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -702,6 +717,29 @@ export class Squishy {
     for (const [p, col] of stops) g.addColorStop(p, col);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, S, S);
+
+    /* ①-b 사진 질감 (v1.3.8) — 원형·페더 마스크된 사진을 구 전체에 부드럽게 얹는다.
+       아래 ②~⑪ 입체 광과 그늘은 사진 위에 그대로 쌓여 쫀득한 공 모양을 유지한다. */
+    if (this.texture) {
+      ctx.save();
+      ctx.globalAlpha = 0.94;
+      ctx.drawImage(this.texture, c - R, c - R, R * 2, R * 2);
+      ctx.restore();
+      // 사진 가장자리를 테마 색과 잇는 부드러운 블렌드
+      const edge = ctx.createRadialGradient(c, c, R * 0.60, c, c, R * 1.03);
+      edge.addColorStop(0, withAlpha(T.c2, 0));
+      edge.addColorStop(0.66, withAlpha(T.c2, 0.12));
+      edge.addColorStop(0.88, withAlpha(T.c3, 0.30));
+      edge.addColorStop(1, withAlpha(T.c3, 0.46));
+      ctx.fillStyle = edge;
+      ctx.fillRect(c - R * 1.1, c - R * 1.1, R * 2.2, R * 2.2);
+      // 사진 위 아주 얕은 접지 그늘 — 바닥에 앉은 느낌
+      ellipseGrad(ctx, c, c + R * 1.02, R * 1.0, R * 0.46, [
+        [0, withAlpha(deepShade, 0.16)],
+        [0.6, withAlpha(deepShade, 0.07)],
+        [1, withAlpha(deepShade, 0)],
+      ]);
+    }
 
     /* ② 좌상단 키 라이트 — 구의 밝은 면 */
     ellipseGrad(ctx, c - R * 0.30, c - R * 0.42, R * 1.08, R * 1.00, [
@@ -864,6 +902,17 @@ export class Squishy {
     grainOver(ctx, tile, P.grain, 'overlay');
 
     ctx.restore();
+  }
+
+  /** 검증용 — 텍스처가 실제로 몸통 레이어에 구워졌는지 */
+  textureInfo() {
+    return {
+      active: !!this.texture,
+      version: this.textureVersion,
+      name: this.textureName,
+      built: (this._toyKey || '').includes('tex:'),
+      key: this._toyKey,
+    };
   }
 
   _paintSpec(ctx, s, T, V) {

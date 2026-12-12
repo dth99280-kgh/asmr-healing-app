@@ -1,11 +1,53 @@
 /* audio.js — Web Audio API 실시간 합성 ASMR 엔진 (외부 오디오 파일 없음) */
 
+/* ══════════════════════════════════════════════════════════
+   v1.3.8 — 사운드 테마 4종
+   합성 파라미터(오실레이터 종류 · 필터 주파수 · 감쇠 · 리버브 양)를
+   프리셋 하나로 묶어 앱 전체 효과음의 톤을 바꾼다.
+   ══════════════════════════════════════════════════════════ */
+export const SOUND_THEMES = [
+  {
+    id: 'soft', name: '부드러운', sub: '포근한 기본 톤',
+    osc: 'sine', wave: { sine: 'sine', triangle: 'sine', square: 'triangle', sawtooth: 'triangle' },
+    low: 90, lowGain: 1.5, mid: 900, midGain: 1.0, high: 5200, highGain: -1.5,
+    lp: 11000, decay: 1.00, reverb: 0.16, drive: 0.10,
+  },
+  {
+    id: 'clear', name: '맑은', sub: '또랑또랑한 톤',
+    osc: 'sine', wave: { sine: 'sine', triangle: 'triangle', square: 'square', sawtooth: 'sawtooth' },
+    low: 70, lowGain: -0.5, mid: 1600, midGain: 0.8, high: 6000, highGain: 3.6,
+    lp: 15000, decay: 0.70, reverb: 0.12, drive: 0.03,
+  },
+  {
+    id: 'heavy', name: '묵직', sub: '낮고 깊은 톤',
+    osc: 'sine', wave: { sine: 'sine', triangle: 'triangle', square: 'sawtooth', sawtooth: 'sawtooth' },
+    low: 180, lowGain: 4.6, mid: 520, midGain: 0.6, high: 4200, highGain: -3.2,
+    lp: 7200, decay: 1.55, reverb: 0.22, drive: 0.30,
+  },
+  {
+    id: 'round', name: '동글동글', sub: '말랑한 중역 톤',
+    osc: 'triangle', wave: { sine: 'sine', triangle: 'triangle', square: 'triangle', sawtooth: 'triangle' },
+    low: 120, lowGain: 2.4, mid: 800, midGain: 2.8, high: 4800, highGain: -0.6,
+    lp: 9600, decay: 1.20, reverb: 0.27, drive: 0.16,
+  },
+];
+
+export function soundThemeById(id) {
+  return SOUND_THEMES.find((t) => t.id === id) || SOUND_THEMES[0];
+}
+
 export class AudioEngine {
   constructor() {
     this.ctx = null;
     this.master = null;
     this.revSend = null;
+    this.conv = null;
     this.noiseBuf = null;
+    this.tone = null;                 // 마스터 톤 체인 (v1.3.8)
+    this.theme = 'soft';
+    this.themeParams = SOUND_THEMES[0];
+    this.previewCount = 0;
+    this._impulseKey = '';
     this.volume = 0.75;
     this.enabled = true;
     this.unlocked = false;
@@ -32,18 +74,51 @@ export class AudioEngine {
 
       const master = ctx.createGain();
       master.gain.value = this.enabled ? this.volume : 0;
-      master.connect(comp);
-      comp.connect(ctx.destination);
       this.master = master;
 
-      // 짧은 공간감(리버브) 버스 — 노이즈 임펄스로 생성
+      /* v1.3.8 마스터 톤 체인 — 테마 프리셋이 이 노드들의 값을 바꾼다
+         master → drive(waveshaper) → lowshelf → peaking → highshelf → lowpass → comp */
+      const T = this.themeParams;
+      const drive = ctx.createWaveShaper();
+      drive.curve = this._driveCurve(T.drive);
+      drive.oversample = '2x';
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowshelf';
+      low.frequency.value = T.low;
+      low.gain.value = T.lowGain;
+      const mid = ctx.createBiquadFilter();
+      mid.type = 'peaking';
+      mid.frequency.value = T.mid;
+      mid.Q.value = 1.1;
+      mid.gain.value = T.midGain;
+      const high = ctx.createBiquadFilter();
+      high.type = 'highshelf';
+      high.frequency.value = T.high;
+      high.gain.value = T.highGain;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = T.lp;
+      lp.Q.value = 0.6;
+
+      master.connect(drive);
+      drive.connect(low);
+      low.connect(mid);
+      mid.connect(high);
+      high.connect(lp);
+      lp.connect(comp);
+      comp.connect(ctx.destination);
+      this.tone = { drive, low, mid, high, lp };
+
+      // 짧은 공간감(리버브) 버스 — 노이즈 임펄스로 생성 (감쇠·양은 테마가 정한다)
       const conv = ctx.createConvolver();
-      conv.buffer = this._impulse(0.55, 2.6);
+      conv.buffer = this._impulse(0.55 * T.decay, 2.6);
+      this._impulseKey = `${T.decay}`;
       const wet = ctx.createGain();
-      wet.gain.value = 0.16;
+      wet.gain.value = T.reverb;
       wet.connect(conv);
       conv.connect(master);
       this.revSend = wet;
+      this.conv = conv;
 
       this.noiseBuf = this._noise(2.2);
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -56,6 +131,117 @@ export class AudioEngine {
   unlock() {
     const ctx = this.ensure();
     if (ctx && ctx.state === 'running') this.unlocked = true;
+  }
+
+  /* ── v1.3.8 사운드 테마 ───────────────────────────── */
+
+  /** 소프트 클리핑 커브 — 테마의 drive 만큼 배음을 더한다 */
+  _driveCurve(drive = 0) {
+    const n = 1024;
+    const k = 1 + Math.max(0, Math.min(1, drive)) * 7;
+    const norm = Math.tanh(k);
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * k) / norm;
+    }
+    return curve;
+  }
+
+  /** 테마 선택 — 저장은 호출한 쪽(store)이 맡고, 여기서는 소리만 바꾼다 */
+  setSoundTheme(id) {
+    const T = soundThemeById(id);
+    this.theme = T.id;
+    this.themeParams = T;
+    if (this.ctx && this.tone) {
+      const now = this.ctx.currentTime;
+      const set = (p, v, tc = 0.03) => { try { p.setTargetAtTime(v, now, tc); } catch (e) { p.value = v; } };
+      set(this.tone.low.frequency, T.low);
+      set(this.tone.low.gain, T.lowGain);
+      set(this.tone.mid.frequency, T.mid);
+      set(this.tone.mid.gain, T.midGain);
+      set(this.tone.high.frequency, T.high);
+      set(this.tone.high.gain, T.highGain);
+      set(this.tone.lp.frequency, T.lp);
+      set(this.tone.drive.curve, this._driveCurve(T.drive));
+      if (this.revSend) set(this.revSend.gain, T.reverb);
+      if (this.conv && this._impulseKey !== `${T.decay}`) {
+        this.conv.buffer = this._impulse(0.55 * T.decay, 2.6);
+        this._impulseKey = `${T.decay}`;
+      }
+    }
+    return T;
+  }
+
+  /** 검증·표시용 — 지금 실제로 걸려 있는 톤 값 */
+  soundTheme() {
+    const T = this.themeParams;
+    const t = this.tone;
+    return {
+      id: this.theme,
+      name: T.name,
+      themeCount: SOUND_THEMES.length,
+      osc: T.osc,
+      preset: { low: T.low, lowGain: T.lowGain, mid: T.mid, midGain: T.midGain,
+        high: T.high, highGain: T.highGain, lp: T.lp, decay: T.decay, reverb: T.reverb, drive: T.drive },
+      applied: t ? {
+        lowGain: Math.round(t.low.gain.value * 10) / 10,
+        midGain: Math.round(t.mid.gain.value * 10) / 10,
+        highGain: Math.round(t.high.gain.value * 10) / 10,
+        lp: Math.round(t.lp.frequency.value),
+        reverbGain: this.revSend ? Math.round(this.revSend.gain.value * 1000) / 1000 : null,
+        impulse: this._impulseKey,
+        curve: !!(t.drive.curve && t.drive.curve.length),
+      } : null,
+      previews: this.previewCount,
+      unlocked: this.unlocked,
+    };
+  }
+
+  /** 미리듣기 — 짧은 3음(도·미·솔)과 톡 소리. 지금 선택된 테마는 건드리지 않고
+      그 테마의 파형·필터로만 별도 체인을 만들어 들려준다. */
+  previewTheme(id) {
+    const T = soundThemeById(id);
+    this.previewCount += 1;
+    const ctx = this._ready();
+    if (!ctx) return T.id;
+    const t = ctx.currentTime;
+
+    // 미리듣기 전용 톤 체인
+    const out = ctx.createGain();
+    out.gain.value = 0.85;
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowshelf'; low.frequency.value = T.low; low.gain.value = T.lowGain;
+    const mid = ctx.createBiquadFilter();
+    mid.type = 'peaking'; mid.frequency.value = T.mid; mid.Q.value = 1.1; mid.gain.value = T.midGain;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = T.lp; lp.Q.value = 0.6;
+    out.connect(low); low.connect(mid); mid.connect(lp); lp.connect(this.master);
+
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      o.type = T.osc;
+      const g = ctx.createGain();
+      const st = t + i * 0.11;
+      o.frequency.setValueAtTime(f, st);
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.12, st + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.42 * T.decay);
+      o.connect(g); g.connect(out);
+      o.start(st); o.stop(st + 0.45 * T.decay + 0.05);
+    });
+    // 짧은 톡 — 테마의 필터를 따라간다
+    const n = this._noiseSrc(t, 0.06);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = Math.min(T.lp * 0.6, 5200);
+    bp.Q.value = 3.2;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.11, t + 0.004);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    n.connect(bp); bp.connect(ng); ng.connect(out);
+    return T.id;
   }
 
   _impulse(dur, decay) {
@@ -776,11 +962,17 @@ export class AudioEngine {
   }
 
   /* ── UI ───────────────────────────────────────────── */
+  /** 테마가 정한 파형 — 밝기·둥글기를 테마마다 다르게 */
+  _type(preferred = 'sine') {
+    const w = this.themeParams && this.themeParams.wave;
+    return (w && w[preferred]) || preferred;
+  }
+
   uiTap() {
     const ctx = this._ready(); if (!ctx) return;
     const t = ctx.currentTime;
     const o = ctx.createOscillator();
-    o.type = 'sine';
+    o.type = this._type('sine');
     o.frequency.setValueAtTime(880, t);
     o.frequency.exponentialRampToValueAtTime(1320, t + 0.05);
     const g = ctx.createGain();
@@ -795,7 +987,7 @@ export class AudioEngine {
     const ctx = this._ready(); if (!ctx) return;
     const t = ctx.currentTime;
     const o = ctx.createOscillator();
-    o.type = 'sine';
+    o.type = this._type('sine');
     o.frequency.setValueAtTime(420, t);
     o.frequency.exponentialRampToValueAtTime(900, t + 0.07);
     const g = ctx.createGain();
@@ -812,7 +1004,7 @@ export class AudioEngine {
     const t = ctx.currentTime;
     [523.25, 659.25, 783.99].forEach((f, i) => {
       const o = ctx.createOscillator();
-      o.type = 'sine';
+      o.type = this._type('sine');
       o.frequency.value = f;
       const g = ctx.createGain();
       const st = t + i * 0.09;

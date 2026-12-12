@@ -42,7 +42,11 @@ function defaults() {
   for (const id of TOY_IDS) stats[id] = { touches: 0, plays: 0, last: 0 };
   return {
     v: 1,
-    settings: { volume: 0.75, sound: true, vibrate: true },
+    settings: {
+      volume: 0.75, sound: true, vibrate: true,
+      soundTheme: 'soft',      // v1.3.8 — 사운드 테마
+      photoSave: false,        // v1.3.8 — 사진을 이 기기에 저장할지
+    },
     favorites: [],
     stats,
     recent: [],
@@ -52,6 +56,8 @@ function defaults() {
     },
     keycapSwitch: 'blue',
     keycapLayout: '2x3',
+    best: { jump: 0 },         // v1.3.8 — 미니게임 최고 기록
+    jumpPlays: 0,              // v1.3.8 — 미니게임 플레이 횟수
     createdAt: Date.now(),
   };
 }
@@ -63,6 +69,9 @@ function merge(base, saved) {
   out.settings.volume = clamp01(Number(out.settings.volume));
   out.settings.sound = out.settings.sound !== false;
   out.settings.vibrate = out.settings.vibrate !== false;
+  out.settings.soundTheme = ['soft', 'clear', 'heavy', 'round'].includes(out.settings.soundTheme)
+    ? out.settings.soundTheme : 'soft';
+  out.settings.photoSave = out.settings.photoSave === true;
   out.favorites = Array.isArray(saved.favorites)
     ? saved.favorites.filter((id) => TOY_IDS.includes(id))
     : [];
@@ -88,6 +97,8 @@ function merge(base, saved) {
   for (const k of Object.keys(out.theme)) out.theme[k] = migrateThemeValue(k, out.theme[k]);
   out.keycapSwitch = ['blue', 'red', 'brown', 'topre'].includes(saved.keycapSwitch) ? saved.keycapSwitch : 'blue';
   out.keycapLayout = ['2x2', '2x3', '60'].includes(saved.keycapLayout) ? saved.keycapLayout : '2x3';
+  out.best = { jump: Math.max(0, Math.min(1e7, Number(saved.best && saved.best.jump) || 0)) };
+  out.jumpPlays = Math.max(0, Math.min(1e7, Number(saved.jumpPlays) || 0));
   out.createdAt = Number(saved.createdAt) || base.createdAt;
   return out;
 }
@@ -176,6 +187,43 @@ export const store = {
     let touches = 0, plays = 0;
     for (const id of TOY_IDS) { touches += this.state.stats[id].touches; plays += this.state.stats[id].plays; }
     return { touches, plays, favorites: this.state.favorites.length };
+  },
+
+  /* v1.3.8 — 사운드 테마 */
+  getSoundTheme() { return this.state.settings.soundTheme || 'soft'; },
+
+  setSoundTheme(id) {
+    if (!['soft', 'clear', 'heavy', 'round'].includes(id)) return false;
+    this.state.settings.soundTheme = id;
+    this.save('soundTheme');
+    return true;
+  },
+
+  /* v1.3.8 — 사진 저장 옵션 */
+  getPhotoSave() { return this.state.settings.photoSave === true; },
+
+  setPhotoSave(on) {
+    this.state.settings.photoSave = !!on;
+    this.save('photoSave');
+    return this.state.settings.photoSave;
+  },
+
+  /* v1.3.8 — 미니게임 기록 */
+  getBestJump() { return Math.max(0, Number(this.state.best && this.state.best.jump) || 0); },
+
+  /** 지금 판이 최고 기록이면 true */
+  setBestJump(score) {
+    const s = Math.max(0, Math.round(Number(score) || 0));
+    if (!this.state.best) this.state.best = { jump: 0 };
+    if (s <= this.getBestJump()) { this.save('jump'); return false; }
+    this.state.best.jump = s;
+    this.save('jump');
+    return true;
+  },
+
+  addJumpPlay() {
+    this.state.jumpPlays = (Number(this.state.jumpPlays) || 0) + 1;
+    this.save('jump');
   },
 
   reset() {

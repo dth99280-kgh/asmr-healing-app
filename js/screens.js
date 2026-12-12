@@ -3,6 +3,9 @@
 import { store, TOY_IDS } from './store.js';
 import { TOYS, toyById } from './toys/index.js';
 import { toyBadge, isNewDesign, shortName } from './showcase.js';
+import { SOUND_THEMES } from './audio.js';
+import { VIB_GUIDE } from './haptics.js';
+import { photoTexture } from './photo.js';
 
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.2A4.1 4.1 0 0 1 12 7.6 4.1 4.1 0 0 1 19 10.8C19 15.6 12 20 12 20Z"/></svg>';
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
@@ -41,6 +44,7 @@ export function renderHome(root) {
   const recent = s.recent.map((r) => toyById(r.id)).filter(Boolean).slice(0, 5);
   const favs = s.favorites.map((id) => toyById(id)).filter((t) => t && t.ready);
   const total = store.totals();
+  const bestJump = store.getBestJump();
 
   const quick = ready.map((t) => {
     const b = toyBadge(t.id);
@@ -89,6 +93,26 @@ export function renderHome(root) {
     </div>
 
     <div class="quick-row stagger">${quick}</div>
+
+    <div class="section game-section">
+      <div class="section-head">
+        <h2 class="section-title">한 판 놀기 <small>30초면 충분해요</small></h2>
+      </div>
+      <button class="game-card" data-game="jump" aria-label="말랑이 점프 한 판 놀기">
+        <span class="gc-art" aria-hidden="true">
+          <i class="gc-ball"></i>
+          <i class="gc-blob b1"></i>
+          <i class="gc-blob b2"></i>
+        </span>
+        <span class="gc-info">
+          <span class="gc-chip">MINI GAME</span>
+          <span class="gc-name">말랑이 점프</span>
+          <span class="gc-desc">탭으로 폴짝 · 다가오는 말랑이를 넘어요</span>
+          <span class="gc-best" id="home-jump-best">${bestJump > 0 ? `최고 ${bestJump}m` : '첫 판이에요'}</span>
+        </span>
+        <span class="gc-go">${PLAY}</span>
+      </button>
+    </div>
 
     ${recentHTML}
 
@@ -243,6 +267,10 @@ export function renderSettings(root) {
   const st = store.state.settings;
   const vol = Math.round(st.volume * 100);
   const total = store.totals();
+  const themeNow = SOUND_THEMES.find((t) => t.id === st.soundTheme) || SOUND_THEMES[0];
+  const ph = photoTexture;
+  const phPreview = ph.active() ? ph.dataURL() : '';
+  const phSaved = ph.saved;
 
   root.innerHTML = `
     <div id="install-slot"></div>
@@ -262,6 +290,37 @@ export function renderSettings(root) {
         <input type="range" id="vol-range" min="0" max="100" step="1" value="${vol}"
           aria-label="마스터 볼륨" style="--fill:${vol}%">
       </div>
+    </div>
+
+    <!-- v1.3.8 A — 사운드 테마 -->
+    <div class="set-card" id="sound-theme-card">
+      <div class="set-row" style="border-bottom:0;padding-bottom:4px">
+        <span class="set-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M4 14c1.6-4 3.2-4 4.8 0s3.2 4 4.8 0 3.2-4 4.8 0"/><path d="M3 20h18"/></svg>
+        </span>
+        <span class="set-text">
+          <span class="set-title">사운드 테마</span>
+          <span class="set-desc">타건음·ASMR 효과음의 결을 통째로 바꿔요</span>
+        </span>
+        <span class="vv" id="snd-now">${themeNow.name}</span>
+      </div>
+      <div class="snd-grid">
+        ${SOUND_THEMES.map((t) => {
+          const on = t.id === themeNow.id;
+          return `<div class="snd-item ${on ? 'is-on' : ''}" data-snd="${t.id}">
+            <button class="snd-pick" data-sndtheme="${t.id}" aria-pressed="${on}"
+              aria-label="${t.name} 테마 선택">
+              <span class="snd-name">${t.name}</span>
+              <span class="snd-sub">${t.sub}</span>
+            </button>
+            <button class="snd-preview" data-sndplay="${t.id}" aria-label="${t.name} 테마 미리듣기">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+              <span>미리듣기</span>
+            </button>
+          </div>`;
+        }).join('')}
+      </div>
+      <p class="set-note">고르면 바로 저장되고 모든 토이 소리에 적용돼요. 미리듣기는 지금 테마를 바꾸지 않아요.</p>
     </div>
 
     <div class="set-card">
@@ -285,6 +344,48 @@ export function renderSettings(root) {
         </span>
         <button class="switch" id="sw-vibe" role="switch" aria-checked="${st.vibrate}" aria-label="진동 켜기"></button>
       </div>
+      <!-- v1.3.8 B — 진동 세분화 안내 -->
+      <p class="set-note" id="vib-note">진동 강도 조절은 웹 표준에서 지원되지 않아 패턴으로 구분합니다</p>
+      <div class="vib-chips" aria-label="상황별 진동 패턴">
+        ${VIB_GUIDE.map((g) => `<span class="vib-chip">${g.label}</span>`).join('')}
+      </div>
+      <button class="vib-test" id="vib-test" type="button">진동 느껴보기</button>
+    </div>
+
+    <!-- v1.3.8 C — 사진으로 내 말랑이 -->
+    <div class="set-card" id="photo-card">
+      <div class="set-row" style="border-bottom:0;padding-bottom:4px">
+        <span class="set-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.4"/><path d="M8 6l1.6-2h4.8L16 6"/></svg>
+        </span>
+        <span class="set-text">
+          <span class="set-title">사진으로 내 말랑이</span>
+          <span class="set-desc">고른 사진이 말랑이 표면 무늬가 돼요. 기기 안에서만 처리하고 서버로 보내지 않아요.</span>
+        </span>
+      </div>
+      <div class="photo-row">
+        <span class="photo-prev ${ph.active() ? 'has' : ''}" id="photo-prev" aria-hidden="true">
+          ${phPreview ? `<img src="${phPreview}" alt="">` : '<i class="ph-default"></i>'}
+        </span>
+        <div class="photo-info">
+          <span class="photo-state" id="photo-state">${ph.active()
+            ? (phSaved ? '이 기기에 저장됨 · 256px' : '이번에만 쓰는 중 · 저장 안 함')
+            : '아직 고른 사진이 없어요'}</span>
+          <div class="photo-btns">
+            <button class="btn soft" id="photo-pick" type="button">사진 고르기</button>
+            <button class="btn ghost" id="photo-revert" type="button">기본 질감</button>
+          </div>
+        </div>
+      </div>
+      <div class="set-row photo-save-row" style="border-bottom:0">
+        <span class="set-text">
+          <span class="set-title">이 기기에 저장</span>
+          <span class="set-desc">끄면 연 동안에만 써요 · 켜면 256px로 압축해 이 기기에만 저장해요</span>
+        </span>
+        <button class="switch" id="photo-save" role="switch" aria-checked="${st.photoSave === true}"
+          aria-label="사진을 이 기기에 저장"></button>
+      </div>
+      <input type="file" id="photo-input" accept="image/*" hidden>
     </div>
 
     <div class="set-card">
@@ -294,15 +395,15 @@ export function renderSettings(root) {
         </span>
         <span class="set-text">
           <span class="set-title">저장된 데이터</span>
-          <span class="set-desc">터치 ${nf(total.touches)}회 · 플레이 ${nf(total.plays)}회 · 즐겨찾기 ${total.favorites}개</span>
+          <span class="set-desc">터치 ${nf(total.touches)}회 · 플레이 ${nf(total.plays)}회 · 즐겨찾기 ${total.favorites}개 · 점프 ${nf(store.getBestJump())}m</span>
         </span>
         <button class="btn ghost" data-action="reset" style="height:38px;font-size:12px;padding:0 12px">초기화</button>
       </div>
     </div>
 
     <div class="about">
-      <b>몽글꾹 v1.3.7</b> · 9종 · 무료 · 로그인 없이<br>
-      기록은 이 기기에만 저장되고, 오프라인에서도 동작해요.<br>
+      <b>몽글꾹 v1.3.8</b> · 9종 + 미니게임 · 무료 · 로그인 없이<br>
+      기록과 고른 사진은 이 기기에만 저장되고, 오프라인에서도 동작해요.<br>
       <span style="opacity:.8">소리를 들으며 천천히 숨을 골라보세요.</span>
     </div>
   `;
