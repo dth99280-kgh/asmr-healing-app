@@ -27,6 +27,10 @@ export const BUBBLE_THEMES = [
 
 const TAU = Math.PI * 2;
 
+/* 준비 대기(v1.3.4) — 전부 터뜨린 뒤 새 시트까지 0.8초(v1.3.3은 2.1초) */
+const ALL_WAIT = 0.8;
+const PREP_LABEL_AT = 0.35;
+
 export class Bubblewrap {
   constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
     this.type = 'bubble';
@@ -235,6 +239,11 @@ export class Bubblewrap {
   /* ── 입력 ───────────────────────────────────────── */
   pointerDown(id, x, y) {
     if (!this.sheet) return false;
+    // 대기 중 탭 — 기다리지 않고 새 시트를 바로 준다
+    if (this.allT >= 0 && this.poppedCount() === this.bubbles.length) {
+      this.newSheet();
+      return true;
+    }
     const s = this.sheet;
     if (x < s.x - 10 || x > s.x + s.w + 10 || y < s.y - 10 || y > s.y + s.h + 10) return false;
     this.pointers.add(id);
@@ -299,6 +308,7 @@ export class Bubblewrap {
     this.reset();
     for (const b of this.bubbles) b.seed = Math.random();
     this.sheets++;
+    if (!this.idle) { this.audio?.uiPop?.(); this.haptic?.('soft'); }
   }
 
   /* ── 물리 ───────────────────────────────────────── */
@@ -320,7 +330,7 @@ export class Bubblewrap {
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2.2);
     if (this.allT >= 0) {
       this.allT += dt;
-      if (this.allT > 2.1 && this.poppedCount() === this.bubbles.length) this.newSheet();
+      if (this.allT > ALL_WAIT && this.poppedCount() === this.bubbles.length) this.newSheet();
     }
   }
 
@@ -421,7 +431,7 @@ export class Bubblewrap {
       ctx.font = `800 ${fs}px -apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const label = this.allT > 1.3 ? '새 시트를 준비하고 있어요…' : '전부 터뜨렸어요!';
+      const label = this.allT > PREP_LABEL_AT ? '새 시트 준비!' : '전부 터뜨렸어요!';
       const tw = ctx.measureText(label).width + 30;
       const ly = s.y + s.h + fs + 12;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';

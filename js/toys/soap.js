@@ -27,6 +27,9 @@ export const SOAP_THEMES = [
 
 const TAU = Math.PI * 2;
 
+/* 준비 대기(v1.3.4) — 다 닳은 뒤 새 비누까지 0.6초(v1.3.3은 1.5초) */
+const GONE_WAIT = 0.6;
+
 export class Soap {
   constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
     this.type = 'soap';
@@ -87,6 +90,8 @@ export class Soap {
 
   /* ── 입력 ───────────────────────────────────────── */
   pointerDown(id, x, y) {
+    // 대기 중 탭 — 기다리지 않고 새 비누를 바로 준다
+    if (this.phase === 'gone') { this._newBar(); return true; }
     if (this.phase !== 'bar') return false;
     if (!this._inBar(x, y)) return false;
     this.cutting = true;
@@ -251,7 +256,7 @@ export class Soap {
 
     if (this.phase === 'gone') {
       this.goneT += dt;
-      if (this.goneT > 1.5) this._newBar();
+      if (this.goneT > GONE_WAIT) this._newBar();
     }
   }
 
@@ -365,14 +370,14 @@ export class Soap {
 
     // 다 닳았을 때 안내
     if (this.phase === 'gone') {
-      const a = clamp(this.goneT * 2, 0, 1);
+      const a = clamp(this.goneT * 4, 0, 1);
       const fs = Math.max(11, Math.min(15, this.w * 0.036));
       ctx.save();
       ctx.globalAlpha = a;
       ctx.font = `800 ${fs}px -apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const label = '비누가 다 닳았어요 · 새 비누를 준비할게요';
+      const label = '새 비누 준비!';
       const tw = ctx.measureText(label).width + 28;
       const ly = this.bar.cy + 8;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';

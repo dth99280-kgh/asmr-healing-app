@@ -34,6 +34,12 @@ export const WAX_THEMES = [
 
 const TAU = Math.PI * 2;
 
+/* 준비 대기(v1.3.4) — 파열 0.58초 + 재조형 0.37초 ≈ 새 볼까지 0.95초
+   (v1.3.3은 1.75 + 0.6 = 2.35초). 파편은 새 볼이 올라온 뒤에도 잠깐 남아 흩어진다. */
+const SHATTER_T = 0.58;
+const REFORM_T = 0.37;
+const SHARD_FADE_AT = 0.34;   // 파편이 흩날린 뒤 사라지기 시작하는 시점(초)
+
 /* 시안별 유리 껍질 재료 파라미터 — 겉면 연출 강도만 바꾼다 */
 const WAX_STYLE = {
   A: { topLight: 0.00, form: 0.55, glass: 0.35, band: false, env: 0.30, bounce: 0.55, gloss: 0.80, stripe: 0.00, grain: 0.000 },
@@ -115,6 +121,8 @@ export class Wax {
   }
 
   reset(instant = false) {
+    this._resetSfx = false;
+    this.prepMs = -1;
     this.phase = 'shell';
     this.damage = 0;
     this.cracks = [];
@@ -133,6 +141,8 @@ export class Wax {
 
   /* ── 입력 ───────────────────────────────────────── */
   pointerDown(id, x, y) {
+    // 대기 중 탭 — 기다리지 않고 새 볼을 바로 올린다(연출은 이어서 흩어진다)
+    if (this.phase === 'shatter' || this.phase === 'reform') return this.skipWait();
     if (this.phase !== 'shell') return false;
     const lx = x - this.cx, ly = y - this.cy;
     const d = Math.hypot(lx, ly);
@@ -220,7 +230,9 @@ export class Wax {
   shatter() {
     if (this.phase !== 'shell') return;
     this.phase = 'shatter';
-    this.shatterT = 1.75;
+    this.shatterT = SHATTER_T;
+    this._resetSfx = false;
+    this._shatterAt = this.t;
     const R = this.R;
     const T = this.themeInfo;
     const n = 20;
@@ -247,7 +259,7 @@ export class Wax {
         x: cx, y: cy,
         vx: Math.cos(mid) * sp + rand(-50, 50),
         vy: Math.sin(mid) * sp - rand(60, 210),
-        rot: 0, vr: rand(-7, 7),
+        rot: 0, vr: rand(-7, 7), age: 0,
         poly: rel, life: 1,
         tint: mix(T.shell[1], T.shell[2], Math.random()),
         edge: T.shell[0],
@@ -283,56 +295,90 @@ export class Wax {
       for (const c of this.cracks) if (c.fresh) c.fresh = Math.max(0, c.fresh - dt * 4);
     } else if (this.phase === 'shatter') {
       this.shatterT -= dt;
-      const g = 980;
-      for (const s of this.shards) {
-        s.vy += g * dt;
-        s.vx *= 1 - 0.9 * dt;
-        s.x += s.vx * dt;
-        s.y += s.vy * dt;
-        s.rot += s.vr * dt;
-        if (s.x > this.R * 2 || s.y > this.R * 2.4) s.vx *= 0.9;
-        if (this.shatterT < 0.7) s.life = Math.max(0, s.life - dt * 1.5);
-      }
-      for (const p of this.parts) {
-        p.vy += 520 * dt;
-        p.vx *= 1 - 1.4 * dt;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.life -= p.decay * dt;
-      }
-      this.parts = this.parts.filter((p) => p.life > 0);
-      for (const r of this.rings) {
-        r.r += (r.max - r.r) * 6 * dt;
-        r.life -= dt * 1.5;
-      }
-      this.rings = this.rings.filter((r) => r.life > 0);
-      this.coreGlow = clamp(1 - this.shatterT / 1.75, 0, 1);
-
-      if (this.shatterT <= 0) {
-        this.phase = 'reform';
-        this.reformT = 0.6;
-        this.appear = 0;
-        this.cracks = [];
-        this.damage = 0;
-        this.shards = [];
-        this.parts = [];
-        this.rings = [];
-        this.impacts = [];
-        this._seedGlitter();
-        this.audio?.waxReset();
-      }
+      this.coreGlow = clamp(1 - this.shatterT / SHATTER_T, 0, 1);
+      if (this.shatterT <= 0) this._enterReform();
     } else if (this.phase === 'reform') {
       this.reformT -= dt;
-      this.appear = Math.min(1, this.appear + dt * 3.4);
+      this.appear = Math.min(1, this.appear + dt * 4.6);
       if (this.reformT <= 0) {
         this.phase = 'shell';
         this.appear = 1;
         this.taps = 0;
+        this.prepMs = Math.round((this.t - this._shatterAt) * 1000);
       }
     }
 
+    // 파편·반짝임은 새 볼이 올라온 뒤에도 조금 더 흩어진다
+    this._updateDebris(dt);
+
     // 표면 글리터 트윙클
     for (const g of this.glitter) g.a += g.sp * dt * 0.06;
+  }
+
+  /* 파편 · 반짝임 · 충격 링 물리 (파열·재조형·건너뛰기 공통) */
+  _updateDebris(dt) {
+    const g = 980;
+    for (const s of this.shards) {
+      s.age = (s.age || 0) + dt;
+      s.vy += g * dt;
+      s.vx *= 1 - 0.9 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.rot += s.vr * dt;
+      if (s.x > this.R * 2 || s.y > this.R * 2.4) s.vx *= 0.9;
+      if (s.age > SHARD_FADE_AT) s.life = Math.max(0, s.life - dt * 1.5);
+    }
+    this.shards = this.shards.filter((s) => s.life > 0);
+
+    for (const p of this.parts) {
+      p.vy += 520 * dt;
+      p.vx *= 1 - 1.4 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= p.decay * dt;
+    }
+    this.parts = this.parts.filter((p) => p.life > 0);
+
+    for (const r of this.rings) {
+      r.r += (r.max - r.r) * 6 * dt;
+      r.life -= dt * 1.5;
+    }
+    this.rings = this.rings.filter((r) => r.life > 0);
+  }
+
+  /* 파열 → 재조형: 껍질·균열은 새로, 파편은 남겨 흩날리게 */
+  _enterReform() {
+    this.phase = 'reform';
+    this.reformT = REFORM_T;
+    this.appear = 0;
+    this.cracks = [];
+    this.damage = 0;
+    this.impacts = [];
+    this.taps = 0;
+    this.coreSeed = Math.random() * 10;
+    this._seedGlitter();
+    this.audio?.waxReset();
+    this._resetSfx = true;
+  }
+
+  /* 대기 중 탭 — 새 볼을 즉시 올리고 파편은 남은 만큼만 흩어지게 */
+  skipWait() {
+    if (this.phase !== 'shatter' && this.phase !== 'reform') return false;
+    const played = this._resetSfx;
+    this.phase = 'shell';
+    this.shatterT = 0;
+    this.reformT = 0;
+    this.appear = Math.max(this.appear, 0.45);
+    this.cracks = [];
+    this.damage = 0;
+    this.impacts = [];
+    this.taps = 0;
+    this.coreSeed = Math.random() * 10;
+    this._seedGlitter();
+    this.prepMs = Math.round((this.t - (this._shatterAt || this.t)) * 1000);
+    if (!played) { this.audio?.waxReset(); this.haptic?.('soft'); }
+    this._resetSfx = false;
+    return true;
   }
 
   /* ── 렌더 ───────────────────────────────────────── */
@@ -346,6 +392,10 @@ export class Wax {
     ctx.save();
     ctx.translate(cx + sx, cy + sy);
 
+    const hasDebris = this.shards.length > 0 || this.parts.length > 0 || this.rings.length > 0;
+    // 재조형 중에는 파편을 새 볼 뒤에 깔아, 새 볼이 파편 사이로 올라오게
+    if (hasDebris && this.phase !== 'shatter') this._drawDebris(ctx, T, R);
+
     if (this.phase === 'shell' || this.phase === 'reform') {
       softShadow(ctx, 0, R * 0.98, R * 0.86, R * 0.24, 0.26);
       this._drawShell(ctx, T, R);
@@ -355,45 +405,7 @@ export class Wax {
       this._drawCore(ctx, T, R);
     }
 
-    if (this.phase === 'shatter') {
-      for (const r of this.rings) {
-        ctx.save();
-        ctx.strokeStyle = `rgba(255,255,255,${0.55 * Math.max(0, r.life)})`;
-        ctx.lineWidth = 2.5 * Math.max(0, r.life) + 0.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, r.r, 0, TAU);
-        ctx.stroke();
-        ctx.restore();
-      }
-      for (const s of this.shards) {
-        ctx.save();
-        ctx.translate(s.x, s.y);
-        ctx.rotate(s.rot);
-        ctx.globalAlpha = Math.max(0, s.life);
-        const g = ctx.createLinearGradient(-R * 0.3, -R * 0.3, R * 0.3, R * 0.3);
-        g.addColorStop(0, T.shell[0]);
-        g.addColorStop(0.55, s.tint);
-        g.addColorStop(1, T.deep);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.moveTo(s.poly[0].x, s.poly[0].y);
-        for (let i = 1; i < s.poly.length; i++) ctx.lineTo(s.poly[i].x, s.poly[i].y);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.restore();
-      }
-      for (const p of this.parts) {
-        ctx.globalAlpha = Math.max(0, p.life) * 0.95;
-        ctx.fillStyle = p.c;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r * Math.max(0.2, p.life), 0, TAU);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
+    if (hasDebris && this.phase === 'shatter') this._drawDebris(ctx, T, R);
 
     ctx.restore();
 
@@ -403,6 +415,46 @@ export class Wax {
       const dt = performance.now() - t0;
       this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
     }
+  }
+
+  _drawDebris(ctx, T, R) {
+    for (const r of this.rings) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255,255,255,${0.55 * Math.max(0, r.life)})`;
+      ctx.lineWidth = 2.5 * Math.max(0, r.life) + 0.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r.r, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const s of this.shards) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.rot);
+      ctx.globalAlpha = Math.max(0, s.life);
+      const g = ctx.createLinearGradient(-R * 0.3, -R * 0.3, R * 0.3, R * 0.3);
+      g.addColorStop(0, T.shell[0]);
+      g.addColorStop(0.55, s.tint);
+      g.addColorStop(1, T.deep);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(s.poly[0].x, s.poly[0].y);
+      for (let i = 1; i < s.poly.length; i++) ctx.lineTo(s.poly[i].x, s.poly[i].y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const p of this.parts) {
+      ctx.globalAlpha = Math.max(0, p.life) * 0.95;
+      ctx.fillStyle = p.c;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * Math.max(0.2, p.life), 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   _drawShell(ctx, T, R) {
@@ -794,6 +846,10 @@ export class Wax {
       damage: +this.damage.toFixed(3),
       cracks: this.cracks.length,
       shards: this.shards.length,
+      debris: this.shards.length + this.parts.length,
+      shatterT: +Math.max(0, this.shatterT).toFixed(2),
+      reformT: +Math.max(0, this.reformT).toFixed(2),
+      prepMs: this.prepMs == null ? -1 : this.prepMs,
       taps: this.taps,
       theme: this.themeInfo.id,
     };

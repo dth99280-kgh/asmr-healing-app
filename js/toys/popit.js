@@ -29,6 +29,10 @@ const COLS = 5;
 const ROWS = 5;
 const TAU = Math.PI * 2;
 
+/* 준비 대기(v1.3.4) — 다 누른 뒤 새 판까지 0.8초(v1.3.3은 2.3초) */
+const ALL_WAIT = 0.8;
+const PREP_LABEL_AT = 0.35;
+
 export class Popit {
   constructor({ audio = null, haptic = null, theme = 0, idle = false } = {}) {
     this.type = 'popit';
@@ -117,6 +121,11 @@ export class Popit {
 
   /* ── 입력 ───────────────────────────────────────── */
   pointerDown(id, x, y) {
+    // 대기 중 탭 — 기다리지 않고 새 판을 바로 준다
+    if (this.allT >= 0 && this.poppedCount() === this.bubbles.length) {
+      this.newBoard();
+      return true;
+    }
     const b = this._hit(x, y);
     if (!b) return false;
     this.pointers.set(id, b);
@@ -178,6 +187,7 @@ export class Popit {
     this.reset();
     for (const b of this.bubbles) b.wob = Math.random() * TAU;
     this.boards++;
+    if (!this.idle) { this.audio?.uiPop?.(); this.haptic?.('soft'); }
   }
 
   /* ── 물리 ───────────────────────────────────────── */
@@ -209,7 +219,7 @@ export class Popit {
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2.2);
     if (this.allT >= 0 && this.poppedCount() === this.bubbles.length) {
       this.allT += dt;
-      if (this.allT > 2.3) this.newBoard();
+      if (this.allT > ALL_WAIT) this.newBoard();
     } else {
       this.allT = -1;
     }
@@ -262,7 +272,7 @@ export class Popit {
       const a = clamp(this.allT * 2.2, 0, 1);
       ctx.save();
       ctx.globalAlpha = a;
-      const label = this.allT > 1.4 ? '새 판을 준비하고 있어요…' : '다 눌렀어요!';
+      const label = this.allT > PREP_LABEL_AT ? '새 판 준비!' : '다 눌렀어요!';
       const fs = Math.max(11, Math.min(15, this.w * 0.036));
       ctx.font = `800 ${fs}px -apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif`;
       ctx.textAlign = 'center';
