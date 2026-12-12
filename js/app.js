@@ -80,10 +80,13 @@ const FX = {
   layerFor(host) {
     let layer = this.layers.get(host);
     if (layer && layer.isConnected) return layer;
-    layer = document.createElement('div');
-    layer.className = 'fx-layer';
-    layer.setAttribute('aria-hidden', 'true');
-    host.appendChild(layer);
+    layer = host.querySelector(':scope > .fx-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.className = 'fx-layer';
+      layer.setAttribute('aria-hidden', 'true');
+      host.appendChild(layer);
+    }
     this.layers.set(host, layer);
     return layer;
   },
