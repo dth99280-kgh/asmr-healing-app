@@ -714,7 +714,7 @@ function boot() {
 
   window.__ASMR = {
     ready: true,
-    version: '1.3.1',
+    version: '1.3.2',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
