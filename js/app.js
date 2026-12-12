@@ -26,6 +26,10 @@ const VIB = {
   crackHard: [16, 24, 20],
   shatter: [26, 36, 18, 46, 30],
   keytap: 7,
+  'keytap-blue': [8, 14, 10],     // 청축: 짧고 강한 두 번
+  'keytap-red': 6,                // 적축: 한 번 부드럽게
+  'keytap-brown': 12,             // 갈축: 중간 한 번
+  'keytap-topre': [20, 20, 24],   // 무접점: 길고 무르게 두 번
   soft: 5,
   pop: 7,
   snap: [10, 22, 14],
@@ -484,8 +488,10 @@ function setSwitch(id) {
   playToy.setSwitch(id);
   store.setKeycapSwitch(id);
   buildControls();
-  audio.uiTap();
-  haptic('soft');
+  // 선택 즉시 그 스위치 소리를 한 번 들려준다 (사운드 꺼져 있으면 조용히 넘어감)
+  if (playToy.preview) playToy.preview();
+  else audio.uiTap();
+  haptic(`keytap-${playToy.switchType}`);
 }
 
 function toggleSetting(key) {
@@ -714,7 +720,7 @@ function boot() {
 
   window.__ASMR = {
     ready: true,
-    version: '1.3.2',
+    version: '1.3.3',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -739,6 +745,7 @@ function boot() {
     }),
     stageInfo: () => stageInfo(),
     audioState: () => (audio.ctx ? audio.ctx.state : 'none'),
+    vibTable: () => ({ ...VIB }),
     audioGain: () => (audio.master ? Math.round(audio.master.gain.value * 100) / 100 : null),
     audioUnlocked: () => audio.unlocked,
     openToy: (id) => openToy(id),

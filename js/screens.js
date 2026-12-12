@@ -295,7 +295,7 @@ export function renderSettings(root) {
     </div>
 
     <div class="about">
-      <b>몽글꾹 v1.3.2</b> · 9종 · 무료 · 로그인 없이<br>
+      <b>몽글꾹 v1.3.3</b> · 9종 · 무료 · 로그인 없이<br>
       기록은 이 기기에만 저장되고, 오프라인에서도 동작해요.<br>
       <span style="opacity:.8">소리를 들으며 천천히 숨을 골라보세요.</span>
     </div>

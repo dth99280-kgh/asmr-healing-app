@@ -21,6 +21,39 @@ export const SWITCHES = [
   { id: 'topre', name: '무접점', desc: '보글', color: '#c4b3f5' },
 ];
 
+/* 스위치 4종의 키감 프로파일 (v1.3.3)
+   press 는 0(위)~travel(바닥)로 정규화된 눌림 깊이다. travel 이 곧 최대 눌림 깊이라
+   네 스위치의 실제 트래블(travel × maxDepth px)이 서로 다르게 보인다.
+   - blue  : 짧고 단단, 바닥에서 튕기는 반발(bottomRest 0.30)
+   - red   : 길고 가볍, 낮은 감쇠로 스르륵
+   - brown : 중간 트래블 + 0.35~0.5 구간의 걸림(bump: 구간 점성저항 + 넘어설 때 스냅)
+   - topre : 가장 깊고 무르며, 복원이 느린 돔(minPress -0.14까지 눌렸다 돌아옴) */
+export const SWITCH_PROFILES = {
+  blue: {
+    travel: 0.82,
+    downStiff: 1500, downDamp: 28, kick: 6.6,
+    upStiff: 1500, upDamp: 34, bottomRest: 0.30, minPress: -0.12,
+  },
+  red: {
+    travel: 1.00,
+    downStiff: 760, downDamp: 21, kick: 5.6,
+    upStiff: 560, upDamp: 15, bottomRest: 0.06, minPress: -0.10,
+  },
+  brown: {
+    travel: 0.92,
+    downStiff: 1500, downDamp: 28, kick: 6.4,
+    upStiff: 780, upDamp: 19, bottomRest: 0.16, minPress: -0.09,
+    bump: { at: 0.43, width: 0.09, drag: 200, snap: 2.4 },
+  },
+  topre: {
+    travel: 1.08,
+    downStiff: 360, downDamp: 23, kick: 4.0,
+    upStiff: 200, upDamp: 17, bottomRest: 0.02, minPress: -0.14,
+  },
+};
+
+const DEFAULT_PROFILE = SWITCH_PROFILES.blue;
+
 const KEY_COLORS = [
   { base: '#ffd3e0', light: '#fff0f6', dark: '#e6a2b9', ink: '#b3557a' },
   { base: '#d9d0ff', light: '#f5f1ff', dark: '#b3a3ea', ink: '#6a55a8' },
@@ -37,6 +70,7 @@ export class Keycap {
     this.audio = audio;
     this.haptic = haptic;
     this.switchType = SWITCHES.some((s) => s.id === switchType) ? switchType : 'blue';
+    this.travel = this.profile.travel;
     this.keys = [];
     this.pointers = new Map();
     this.t = 0;
@@ -46,6 +80,12 @@ export class Keycap {
     this.rad = 12;
     this.pressCount = 0;
     this.wobble = 0;
+    this.previews = 0;
+    this.previewType = '';
+    this.lastHaptic = '';
+    this.lastCycle = null;
+    this._cyc = null;
+    this._cycKey = null;
 
     /* 정적 아트 레이어 캐시 */
     this._artKey = '';
@@ -57,9 +97,31 @@ export class Keycap {
   }
 
   setSwitch(id) {
-    if (SWITCHES.some((s) => s.id === id)) this.switchType = id;
+    if (!SWITCHES.some((s) => s.id === id) || id === this.switchType) return;
+    this.switchType = id;
+    this.travel = this.profile.travel;
+    // 판 액센트 색이 바뀌므로 정적 아트 레이어를 다시 만든다
+    this._artKey = '';
+    // 새 트래블보다 깊이 눌려 있던 키를 현재 범위 안으로 당긴다
+    for (const k of this.keys) {
+      if (k.press > this.travel) { k.press = this.travel; if (k.v > 0) k.v *= 0.3; }
+      if (k.press < this.profile.minPress) k.press = this.profile.minPress;
+    }
+    this.lastCycle = null;
+    this._cyc = null;
   }
   get switchInfo() { return SWITCHES.find((s) => s.id === this.switchType); }
+  get profile() { return SWITCH_PROFILES[this.switchType] || DEFAULT_PROFILE; }
+
+  /* 선택 즉시 미리 듣기 — 사운드가 꺼져 있으면 keyDown/keyUp 이 스스로 조용히 넘어간다 */
+  preview() {
+    this.previews += 1;
+    this.previewType = this.switchType;
+    const audible = !!(this.audio && this.audio.audible);
+    this.audio?.keyDown(this.switchType);
+    this.audio?.keyUp(this.switchType);
+    return audible;
+  }
 
   layout(w, h) {
     this.w = w; this.h = h;
@@ -142,10 +204,18 @@ export class Keycap {
   _pressKey(k, id) {
     k.held = true;
     k.downPlayed = false;
-    k.v += 7.5;
+    k.crept = false;
+    k.v += this.profile.kick;
     this.pointers.set(id, k);
     this.pressCount++;
-    this.haptic?.('keytap');
+    // 스위치별 진동 — app.js 의 VIB 에 keytap-blue/red/brown/topre 패턴이 있다
+    this.lastHaptic = `keytap-${this.switchType}`;
+    this.haptic?.(this.lastHaptic);
+    this._cyc = {
+      type: this.switchType, t0: this.t, releaseT: null,
+      maxPress: 0, bottomMs: null, releaseMs: null, settleMs: null, rebound: 0,
+    };
+    this._cycKey = k;
   }
 
   _releaseKey(k) {
@@ -156,6 +226,10 @@ export class Keycap {
       this.audio?.keyDown(this.switchType);
     }
     this.audio?.keyUp(this.switchType);
+    if (this._cyc && this._cycKey === k) {
+      this._cyc.releaseT = this.t;
+      this._cyc.releaseMs = (this.t - this._cyc.t0) * 1000;
+    }
   }
 
   cancelAll() {
@@ -165,8 +239,10 @@ export class Keycap {
 
   reset() {
     this.cancelAll();
-    for (const k of this.keys) { k.press = 0; k.v = 0; k.downPlayed = false; }
+    for (const k of this.keys) { k.press = 0; k.v = 0; k.downPlayed = false; k.crept = false; }
     this.wobble = 0;
+    this._cyc = null;
+    this.lastCycle = null;
   }
 
   /* ── 물리 ───────────────────────────────────────── */
@@ -177,17 +253,36 @@ export class Keycap {
     const steps = Math.max(1, Math.ceil(dt / 0.007));
     const h = dt / steps;
     const type = this.switchType;
+    const prof = this.profile;
+    this.travel = prof.travel;
 
     for (let s = 0; s < steps; s++) {
       for (const k of this.keys) {
-        const target = k.held ? 1 : 0;
-        const stiff = k.held ? 1500 : 940;
-        const damp = k.held ? 33 : 16.5;
-        k.v += (-(k.press - target) * stiff - k.v * damp) * h;
+        const target = k.held ? prof.travel : 0;
+        const stiff = k.held ? prof.downStiff : prof.upStiff;
+        const damp = k.held ? prof.downDamp : prof.upDamp;
+        let f = -(k.press - target) * stiff - k.v * damp;
+
+        // 갈축의 중간 걸림 — 범프 구간에서만 점성이 치솟아 잠깐 버티다,
+        // 중심을 넘는 순간 스냅이 붙어 툭 넘어간다 (합성 힘이라 키가 멈춰 서지 않는다)
+        const bump = prof.bump;
+        if (bump && k.held) {
+          const u = (k.press - bump.at) / bump.width;
+          f -= k.v * bump.drag * Math.exp(-u * u);
+          if (!k.crept && k.press > bump.at) { k.crept = true; k.v += bump.snap; }
+        }
+
+        k.v += f * h;
         k.press += k.v * h;
-        if (k.press > 1.12) { k.press = 1.12; if (k.v > 0) k.v *= 0.25; }
-        if (k.press < -0.07) { k.press = -0.07; if (k.v < 0) k.v *= 0.2; }
-        if (k.held && !k.downPlayed && k.press > 0.52) {
+        if (k.press > prof.travel) {
+          k.press = prof.travel;
+          if (k.v > 0) k.v = -k.v * prof.bottomRest;
+          if (k.held && this._cyc && this._cyc.bottomMs === null) {
+            this._cyc.bottomMs = (this.t - this._cyc.t0) * 1000;
+          }
+        }
+        if (k.press < prof.minPress) { k.press = prof.minPress; if (k.v < 0) k.v *= 0.2; }
+        if (k.held && !k.downPlayed && k.press > prof.travel * 0.62) {
           k.downPlayed = true;
           this.audio?.keyDown(type);
         }
@@ -195,7 +290,22 @@ export class Keycap {
     }
 
     for (const k of this.keys) {
-      k.glow += ((k.press > 0.4 ? 1 : 0) - k.glow) * Math.min(1, dt * 12);
+      k.glow += ((k.press > prof.travel * 0.5 ? 1 : 0) - k.glow) * Math.min(1, dt * 12);
+    }
+
+    // 키감 계측 — 테스트와 보고에 쓰는 마지막 타건의 트래블·바닥 도달·정착 시간
+    const cyc = this._cyc;
+    if (cyc && this._cycKey) {
+      const k = this._cycKey;
+      cyc.maxPress = Math.max(cyc.maxPress, k.press);
+      if (cyc.bottomMs !== null && k.held) {
+        cyc.rebound = Math.max(cyc.rebound, prof.travel - k.press);
+      }
+      if (cyc.releaseT !== null && cyc.settleMs === null
+        && Math.abs(k.press) < 0.02 && Math.abs(k.v) < 0.6) {
+        cyc.settleMs = (this.t - cyc.releaseT) * 1000;
+      }
+      this.lastCycle = { ...cyc };
     }
   }
 
@@ -224,7 +334,7 @@ export class Keycap {
 
   _drawKey(ctx, k) {
     const { x, y, w, h } = k;
-    const press = clamp(k.press, -0.07, 1.12);
+    const press = clamp(k.press, this.profile.minPress, this.travel);
     const dz = this.maxDepth * press;
     const rad = this.rad;
     const c = k.color;
@@ -276,9 +386,11 @@ export class Keycap {
     const { plate } = this;
     if (!plate || !this.keys.length) return;
     const k0 = this.keys[0];
-    const key = `${ART.variant}|${Math.round(this.w)}x${Math.round(this.h)}|${Math.round(k0.w)}x${Math.round(k0.h)}`;
+    // 스위치를 캐시 키에 포함 — 스위치를 바꾸면 판 액센트가 다시 그려진다
+    const key = `${ART.variant}|${this.switchType}|${Math.round(this.w)}x${Math.round(this.h)}|${Math.round(k0.w)}x${Math.round(k0.h)}`;
     if (key === this._artKey && this.capLayers) return;
     this._artKey = key;
+    const accent = (this.switchInfo && this.switchInfo.color) || '#c4b3f5';
 
     const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
     const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
@@ -288,7 +400,7 @@ export class Keycap {
     // 플레이트
     this.plateLayer = this.plateLayer || createLayer();
     const pctx = resizeLayer(this.plateLayer, plate.w, plate.h, ss);
-    this._paintPlate(pctx, plate.w, plate.h, P);
+    this._paintPlate(pctx, plate.w, plate.h, P, accent);
 
     // 키캡 6색 — 측면/상판을 각각 한 장씩
     if (!this.capLayers) this.capLayers = [];
@@ -312,7 +424,7 @@ export class Keycap {
     this.justBuilt = true;   // 빌드가 든 프레임은 drawMs 평균에서 뺀다
   }
 
-  _paintPlate(ctx, w, h, P) {
+  _paintPlate(ctx, w, h, P, accent = '#c4b3f5') {
     const pg = ctx.createLinearGradient(0, 0, 0, h);
     pg.addColorStop(0, 'rgba(255,255,255,0.72)');
     pg.addColorStop(1, 'rgba(236,229,250,0.72)');
@@ -328,9 +440,29 @@ export class Keycap {
     roundRect(ctx, 0, 0, w, h, 26);
     ctx.fill();
 
+    // 스위치 액센트 언더글로우 — 판 아래에서 은은하게 올라오는 스위치 색
+    const ug = ctx.createRadialGradient(w * 0.5, h * 1.04, w * 0.05, w * 0.5, h * 0.90, w * 0.62);
+    ug.addColorStop(0, rgba(accent, 0.42));
+    ug.addColorStop(0.55, rgba(accent, 0.15));
+    ug.addColorStop(1, rgba(accent, 0));
+    ctx.fillStyle = ug;
+    roundRect(ctx, 0, 0, w, h, 26);
+    ctx.fill();
+
+    // 테두리 액센트 라이트 — 한눈에 스위치 색이 보이게
+    ctx.save();
+    ctx.shadowColor = rgba(accent, 0.9);
+    ctx.shadowBlur = 9 * P.plate;
+    ctx.strokeStyle = rgba(accent, 0.95);
+    ctx.lineWidth = 2.4;
+    roundRect(ctx, 1.7, 1.7, w - 3.4, h - 3.4, 24.6);
+    ctx.stroke();
+    ctx.restore();
+
+    // 안쪽 흰 하이라이트 선 — 파스텔 톤 유지
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.lineWidth = 1.3;
-    roundRect(ctx, 0.7, 0.7, w - 1.4, h - 1.4, 25.4);
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, 4.0, 4.0, w - 8.0, h - 8.0, 23.0);
     ctx.stroke();
   }
 
@@ -477,6 +609,8 @@ export class Keycap {
   artPerf() {
     return {
       variant: ART.get(),
+      artKey: this._artKey,
+      accent: (this.switchInfo && this.switchInfo.color) || '#c4b3f5',
       canvas: [Math.round(this.w), Math.round(this.h)],
       builds: this.builds,
       lastBuildMs: Math.round(this.lastBuildMs * 100) / 100,
@@ -488,7 +622,9 @@ export class Keycap {
   }
 
   debug() {
-    const pressed = this.keys.filter((k) => k.press > 0.45).length;
+    const prof = this.profile;
+    const pressed = this.keys.filter((k) => k.press > prof.travel * 0.45).length;
+    const cyc = this.lastCycle;
     return {
       type: 'keycap',
       switch: this.switchType,
@@ -497,6 +633,25 @@ export class Keycap {
       pointers: this.pointers.size,
       maxPress: +Math.max(...this.keys.map((k) => k.press)).toFixed(3),
       presses: this.pressCount,
+      travel: prof.travel,
+      maxDz: +(this.maxDepth * prof.travel).toFixed(2),
+      accent: (this.switchInfo && this.switchInfo.color) || '#c4b3f5',
+      previews: this.previews,
+      previewType: this.previewType,
+      haptic: this.lastHaptic,
+      plate: this.plate ? {
+        x: +this.plate.x.toFixed(1), y: +this.plate.y.toFixed(1),
+        w: +this.plate.w.toFixed(1), h: +this.plate.h.toFixed(1),
+      } : null,
+      canvas: [+this.w.toFixed(1), +this.h.toFixed(1)],
+      last: cyc ? {
+        type: cyc.type,
+        maxPress: +cyc.maxPress.toFixed(3),
+        bottomMs: cyc.bottomMs === null ? null : Math.round(cyc.bottomMs),
+        releaseMs: cyc.releaseMs === null ? null : Math.round(cyc.releaseMs),
+        settleMs: cyc.settleMs === null ? null : Math.round(cyc.settleMs),
+        rebound: +cyc.rebound.toFixed(3),
+      } : null,
     };
   }
 }
