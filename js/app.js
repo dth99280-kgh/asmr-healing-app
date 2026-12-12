@@ -46,6 +46,184 @@ function haptic(kind) {
   try { navigator.vibrate(v); } catch (e) { /* noop */ }
 }
 
+/* ── 1단계: 연타 콤보 ─────────────────────────────────── */
+const COMBO_WINDOW = 350;      // 이 안에 다음 입력이 오면 콤보 +1
+const COMBO_RESET = 1000;      // 이만큼 입력이 없으면 0으로 리셋
+const FX_MAX = 12;             // 동시에 떠 있는 의성어 최대 개수
+
+const ONO_WORDS = {
+  squishy: ['말랑', '꾹'],
+  wax: ['아그작', '우득', '콰직'],
+  keycap: { blue: '짤깍', red: '서걱', brown: '도각', topre: '보글' },
+  slime: ['쭈욱', '말랑'],
+  popit: ['톡'],
+  soap: ['사각', '쓱'],
+  bubble: ['뽁', '톡톡'],
+  sand: ['사르르', '사삭'],
+  jelly: ['탱글'],
+};
+
+/* 키캡은 스위치에 따라 다른 의성어 */
+function onoWord(toy) {
+  const entry = ONO_WORDS[toy && toy.type];
+  if (!entry) return '';
+  if (Array.isArray(entry)) return entry[(Math.random() * entry.length) | 0] || '';
+  return entry[toy.switchType] || entry.blue || '';
+}
+
+/* 의성어 DOM — 풀에서 재사용하고 CSS 애니메이션에만 맡긴다 (매 프레임 생성 없음) */
+const FX = {
+  layers: new Map(),
+  pool: [],
+  live: [],
+
+  layerFor(host) {
+    let layer = this.layers.get(host);
+    if (layer && layer.isConnected) return layer;
+    layer = document.createElement('div');
+    layer.className = 'fx-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    host.appendChild(layer);
+    this.layers.set(host, layer);
+    return layer;
+  },
+
+  retire(node) {
+    node.classList.remove('go');
+    const i = this.live.indexOf(node);
+    if (i >= 0) this.live.splice(i, 1);
+  },
+
+  onEnd(e) {
+    const node = e.currentTarget;
+    FX.retire(node);
+    if (FX.pool.length < FX_MAX && !FX.pool.includes(node)) FX.pool.push(node);
+  },
+
+  spawn(el, x, y, word, comboN) {
+    if (!word || !el || !el.parentElement) return null;
+    const host = el.parentElement;
+    const layer = this.layerFor(host);
+    const er = el.getBoundingClientRect();
+    const hr = host.getBoundingClientRect();
+    const px = er.left - hr.left + x;
+    const py = er.top - hr.top + y;
+
+    while (this.live.length >= FX_MAX) {
+      const old = this.live[0];
+      if (!old) break;
+      this.retire(old);
+    }
+    let node = this.pool.pop();
+    if (!node) {
+      node = document.createElement('span');
+      node.className = 'pop-word';
+      node.addEventListener('animationend', FX.onEnd);
+    }
+    if (node.parentElement !== layer) layer.appendChild(node);
+    node.textContent = word;
+
+    // 콤보가 오를수록 글자가 살짝 커진다
+    const s = 1 + Math.min(0.34, Math.max(0, comboN - 1) * 0.035);
+    const rot = (Math.random() * 16 - 8).toFixed(1);
+    node.style.left = `${Math.round(px)}px`;
+    node.style.top = `${Math.round(py)}px`;
+    node.style.setProperty('--s', s.toFixed(2));
+    node.style.setProperty('--rot', `${rot}deg`);
+    node.classList.remove('go');
+    void node.offsetWidth;
+    node.classList.add('go');
+    this.live.push(node);
+    return node;
+  },
+
+  clear() {
+    for (const n of this.live.slice()) this.retire(n);
+  },
+};
+
+const combo = {
+  n: 0,
+  tier: 0,
+  last: 0,
+  timer: 0,
+
+  hit() {
+    const now = performance.now();
+    const dt = now - this.last;
+    this.last = now;
+    if (this.n > 0 && dt <= COMBO_WINDOW) this.n += 1;
+    else this.n = 1;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.timer = 0; this.reset(); }, COMBO_RESET);
+    this.paint(true);
+    return this.n;
+  },
+
+  reset() {
+    if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
+    const had = this.n > 0;
+    this.n = 0;
+    this.paint(false);
+    return had;
+  },
+
+  paint(bump) {
+    const el = document.getElementById('combo');
+    const num = document.getElementById('combo-num');
+    const ghost = document.getElementById('combo-ghost');
+    if (!el || !num) return;
+    const n = this.n;
+    this.tier = n >= 30 ? 3 : n >= 20 ? 2 : n >= 10 ? 1 : 0;
+    const on = n >= 2;                       // 1콤보는 조용히 넘긴다
+    el.classList.toggle('is-on', on);
+    el.dataset.tier = String(this.tier);
+    if (!on) return;
+    const prev = num.textContent;
+    if (bump && ghost && prev !== String(n)) {
+      ghost.textContent = prev;
+      ghost.classList.remove('go');
+      void ghost.offsetWidth;
+      ghost.classList.add('go');
+    }
+    num.textContent = String(n);
+    if (bump) {
+      num.classList.remove('pop');
+      void num.offsetWidth;
+      num.classList.add('pop');
+    }
+  },
+
+  state() {
+    const el = document.getElementById('combo');
+    const num = document.getElementById('combo-num');
+    return {
+      n: this.n,
+      tier: this.tier,
+      shown: !!(el && el.classList.contains('is-on')),
+      size: num ? Math.round(parseFloat(getComputedStyle(num).fontSize) * 100) / 100 : 0,
+      ghosts: document.querySelectorAll('.combo-ghost.go').length,
+    };
+  },
+};
+
+/* 입력 1회 — 콤보 +1, 의성어 표시 */
+function comboHit(el, toy, x, y) {
+  const n = combo.hit();
+  const word = onoWord(toy);
+  if (word) FX.spawn(el, x, y, word, n);
+  return n;
+}
+
+/* 잔상은 애니메이션이 끝나면 바로 지운다 */
+const ghostEl = document.getElementById('combo-ghost');
+if (ghostEl) {
+  ghostEl.addEventListener('animationend', () => {
+    ghostEl.classList.remove('go');
+    ghostEl.textContent = '';
+  });
+}
+
 /* ── 입력 바인딩 (터치 우선 · 포인터 폴백) ───────────── */
 const TOUCH_MODE = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
@@ -76,7 +254,7 @@ function bindToyInput(el, getToy, { onHit = null } = {}) {
         const p = pos(t);
         if (toy.pointerDown(t.identifier, p.x, p.y)) {
           active.add(t.identifier);
-          if (onHit) onHit();
+          if (onHit) onHit(p.x, p.y);
         }
       }
     }, { passive: false });
@@ -116,7 +294,7 @@ function bindToyInput(el, getToy, { onHit = null } = {}) {
     const p = pos(e);
     if (toy.pointerDown(e.pointerId, p.x, p.y)) {
       active.add(e.pointerId);
-      if (onHit) onHit();
+      if (onHit) onHit(p.x, p.y);
     }
   });
   el.addEventListener('pointermove', (e) => {
@@ -259,7 +437,9 @@ function mountHero() {
   hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   heroToy.resize(w, h);
 
-  bindToyInput(c, () => heroToy, { onHit: () => manageLoop() });
+  bindToyInput(c, () => heroToy, {
+    onHit: (x, y) => { comboHit(c, heroToy, x, y); manageLoop(); },
+  });
   manageLoop();
 }
 
@@ -291,6 +471,11 @@ function mountPlay(meta) {
   playGlow.style.setProperty('--glow', meta.glow || 'rgba(255,190,212,.5)');
   document.querySelectorAll('.play-actions .icon-btn').forEach((b) => { b.style.color = ''; });
   updateFavButton();
+
+  // 토이를 바꾸면 콤보·의성어 잔상은 리셋
+  combo.reset();
+  FX.clear();
+  paintToyTabs();
 
   hintEl.textContent = meta.hint || '';
   hintEl.classList.remove('gone');
@@ -326,6 +511,8 @@ function closePlay({ fromHistory = false } = {}) {
   playEl.setAttribute('aria-hidden', 'true');
   if (playToy) { playToy.cancelAll?.(); playToy = null; }
   playId = null;
+  combo.reset();
+  FX.clear();
   stopLoop();
   if (!fromHistory && history.state && history.state.play) {
     try { history.back(); } catch (e) { /* noop */ }
@@ -363,11 +550,87 @@ ro.observe(stageEl);
 
 /* ── 입력 ─────────────────────────────────────────────── */
 bindToyInput(canvas, () => (playOpen ? playToy : null), {
-  onHit: () => {
+  onHit: (x, y) => {
     if (playId) store.touch(playId);
     hintEl.classList.add('gone');
+    comboHit(canvas, playToy, x, y);
   },
 });
+
+/* ── 스테이지 좌우 스와이프 — 이전/다음 토이 ───────────────
+   기존 bindToyInput 의 터치 처리는 건드리지 않고, 바깥(.stage)에서
+   손 떼는 순간의 이동량만 보고 판단한다. 60px 이상 가로 이동 +
+   수평 우세 + 손 떼는 순간까지 손가락이 움직이고 있었을 때만 전환해
+   비누 밀기·모래 파기처럼 천천히 멈추는 가로 드래그와 섞이지 않게 한다. */
+const SWIPE_MIN_X = 60;
+const SWIPE_MAX_MS = 900;
+const SWIPE_STILL_MS = 140;
+const SWIPE_RATIO = 1.6;
+let swipeStart = null;
+let swipeDbg = null;          // 마지막 스와이프 판정 (검증용)
+
+stageEl.addEventListener('touchstart', (e) => {
+  if (!playOpen || e.touches.length !== 1) { swipeStart = null; return; }
+  const t = e.touches[0];
+  swipeStart = { x: t.clientX, y: t.clientY, t0: performance.now(), lastT: 0 };
+}, { passive: true });
+
+stageEl.addEventListener('touchmove', (e) => {
+  if (!swipeStart) return;
+  if (e.touches.length !== 1) { swipeStart = null; return; }   // 두 손가락이 되면 취소
+  swipeStart.lastT = performance.now();
+}, { passive: true });
+
+stageEl.addEventListener('touchcancel', () => { swipeStart = null; }, { passive: true });
+
+stageEl.addEventListener('touchend', (e) => {
+  const s = swipeStart;
+  swipeStart = null;
+  if (!s || !playOpen) return;
+  if (e.touches.length) return;                                   // 다른 손가락이 남아 있음
+  const t = e.changedTouches && e.changedTouches[0];
+  if (!t) return;
+  const now = performance.now();
+  const dx = t.clientX - s.x;
+  const dy = t.clientY - s.y;
+  const dur = now - s.t0;
+  const still = s.lastT ? now - s.lastT : Infinity;              // 마지막 이동 후 멈춘 시간
+  const flat = Math.abs(dx) >= SWIPE_MIN_X && Math.abs(dx) > Math.abs(dy) * SWIPE_RATIO;
+  const flick = flat && dur <= SWIPE_MAX_MS && still <= SWIPE_STILL_MS;
+  swipeDbg = { dx: Math.round(dx), dy: Math.round(dy), ms: Math.round(dur), still: Math.round(still), flat, flick };
+  if (!flick) return;
+  stepToy(dx < 0 ? 1 : -1);
+}, { passive: true });
+
+/* ── 토이 전환 (탭 · 스와이프 공통) ──────────────────────── */
+function readyToys() {
+  return TOYS.filter((t) => t.ready).sort((a, b) => a.order - b.order);
+}
+
+function stepToy(dir) {
+  const list = readyToys();
+  const i = list.findIndex((t) => t.id === playId);
+  if (i < 0) return false;
+  const next = list[(i + dir + list.length) % list.length];
+  if (!next || next.id === playId) return false;
+  return openToy(next.id);
+}
+
+function paintToyTabs() {
+  const host = document.getElementById('toy-tabs');
+  if (!host) return;
+  host.innerHTML = readyToys().map((t) => `
+    <button class="toy-tab ${t.id === playId ? 'is-on' : ''}" data-toytab="${t.id}"
+      aria-label="${t.name}로 바로 바꾸기" aria-pressed="${t.id === playId}">
+      ${screens.art(t.id, 'tt-art')}
+      <span class="tt-name">${t.name}</span>
+    </button>`).join('');
+  const on = host.querySelector('.toy-tab.is-on');
+  if (on && host.scrollWidth > host.clientWidth) {
+    const left = on.offsetLeft - (host.clientWidth - on.offsetWidth) / 2;
+    try { host.scrollTo({ left: Math.max(0, left), behavior: 'smooth' }); } catch (err) { host.scrollLeft = Math.max(0, left); }
+  }
+}
 
 /* ── 루프 ─────────────────────────────────────────────── */
 function activeToy() {
@@ -557,11 +820,19 @@ function closeModal() {
 
 /* ── 전역 클릭 위임 ───────────────────────────────────── */
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-tab],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill');
+  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-tab],[data-toytab],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill');
   if (!el) return;
   const id = el.id;
 
   if (el.dataset.open) { audio.unlock(); openToy(el.dataset.open); return; }
+  if (el.dataset.toytab) {
+    audio.unlock();
+    if (el.dataset.toytab !== playId && openToy(el.dataset.toytab)) {
+      audio.uiTap();
+      haptic('soft');
+    }
+    return;
+  }
   if (el.dataset.locked) {
     const meta = toyById(el.dataset.locked);
     toast(`${meta ? meta.name : '이 토이'}은 2차 업데이트에서 만나요 ✨`);
@@ -687,13 +958,20 @@ window.addEventListener('appinstalled', () => { deferredPrompt = null; paintInst
 /* ── 시작 ─────────────────────────────────────────────── */
 function boot() {
   // URL ?art=A|B|C 로 시안을 고정할 수 있다 (기본 B — 2026-12 사용자가 고른 "쫀득 3D")
+  // ?toy=<id>&play=1 — 1탭 진입(매니페스트 shortcut) : 해당 토이 플레이 화면을 바로 연다
+  let deepToy = null;
   try {
     const q = new URLSearchParams(location.search);
     if (q.get('art')) ART.set(q.get('art'));
+    if (q.get('play') === '1') {
+      const meta = toyById(q.get('toy'));
+      if (meta && meta.ready) deepToy = meta.id;      // 잘못된 값은 그냥 무시하고 홈으로
+    }
   } catch (e) { /* noop */ }
   syncAudio();
   go('home', { force: true });
   paintTabs();
+  if (deepToy) requestAnimationFrame(() => { if (!playOpen) openToy(deepToy); });
 
   // 오디오 잠금 해제 (첫 제스처)
   const unlockOnce = () => {
@@ -720,7 +998,7 @@ function boot() {
 
   window.__ASMR = {
     ready: true,
-    version: '1.3.4',
+    version: '1.3.5',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -751,6 +1029,24 @@ function boot() {
     openToy: (id) => openToy(id),
     closePlay: () => closePlay(),
     go: (n) => go(n),
+    /* 1단계 검증용 */
+    combo: () => combo.state(),
+    comboReset: () => combo.reset(),
+    onoWords: () => JSON.parse(JSON.stringify(ONO_WORDS)),
+    onoWord: (id, switchType) => onoWord({ type: id, switchType }),
+    fx: () => ({
+      live: FX.live.length,
+      pooled: FX.pool.length,
+      nodes: document.querySelectorAll('.pop-word').length,
+      words: [...document.querySelectorAll('.pop-word.go')].map((e) => e.textContent),
+    }),
+    toyTabs: () => [...document.querySelectorAll('#toy-tabs .toy-tab')].map((b) => b.dataset.toytab),
+    currentTab: () => {
+      const on = document.querySelector('#toy-tabs .toy-tab.is-on');
+      return on ? on.dataset.toytab : null;
+    },
+    stepToy: (dir) => stepToy(dir),
+    swipe: () => swipeDbg,
     store,
     toys: TOYS,
     errors: () => window.__ASMR_ERRORS.slice(),

@@ -1,7 +1,7 @@
 {
   "name": "몽글꾹 — 손끝으로 듣는 ASMR 힐링 토이",
   "short_name": "몽글꾹",
-  "description": "말랑이부터 슬라임·팝잇·비누·뽁뽁이·모래·젤리까지 9종을 손끝으로 만지며 듣는 ASMR 힐링 토이. 설치 없이 오프라인으로도 즐겨요.",
+  "description": "말랑이부터 슬라임·팝잇·비누·뽁뽁이·모래·젤리까지 9종을 손끝으로 만지며 듣는 ASMR 힐링 토이. 설치 없이, 오프라인으로도 즐겨요.",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./",
@@ -17,5 +17,35 @@
     { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "./icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "말랑이 꾹",
+      "short_name": "말랑이",
+      "description": "쫀득 말랑이를 바로 열어요",
+      "url": "./?toy=squishy&play=1",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "왁뿌볼 콰삭",
+      "short_name": "왁뿌볼",
+      "description": "바삭 왁뿌볼을 바로 열어요",
+      "url": "./?toy=wax&play=1",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "키캡 타건",
+      "short_name": "키캡",
+      "description": "키캡 타건을 바로 열어요",
+      "url": "./?toy=keycap&play=1",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "뽁뽁이 뽁",
+      "short_name": "뽁뽁이",
+      "description": "뽁뽁이 터뜨리기를 바로 열어요",
+      "url": "./?toy=bubble&play=1",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ]
 }

@@ -623,6 +623,121 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:2px solid #ffb
 .play-flash{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.85),rgba(255,255,255,0) 65%);opacity:0}
 .play-flash.go{animation:flash .5s ease-out}
 
+/* ── 12-b. 장난감 즉시 전환 탭 ─────────────────────────── */
+.toy-tabs-wrap{position:relative;z-index:5;flex:0 0 auto}
+.toy-tabs{
+  display:flex;gap:7px;
+  padding:2px 14px 5px;
+  overflow-x:auto;overflow-y:hidden;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;
+  scroll-snap-type:x proximity;
+  touch-action:pan-x;
+}
+.toy-tabs::-webkit-scrollbar{display:none}
+.toy-tab{
+  flex:0 0 auto;width:52px;scroll-snap-align:center;
+  display:flex;flex-direction:column;align-items:center;gap:2px;
+  transition:transform .18s var(--ease);
+}
+.toy-tab .tt-art{
+  width:44px;height:44px;border-radius:50%;display:grid;place-items:center;overflow:hidden;
+  border:2px solid rgba(255,255,255,.92);
+  box-shadow:0 6px 14px -10px rgba(94,72,112,.65),inset 0 1px 0 rgba(255,255,255,.9);
+  opacity:.76;
+  transition:opacity .2s var(--ease),transform .2s var(--ease),box-shadow .2s var(--ease),border-color .2s;
+}
+.toy-tab .tt-art .pv{transform:scale(.40)}
+.toy-tab .tt-name{
+  font-size:9px;font-weight:800;color:var(--ink-faint);letter-spacing:-.02em;
+  max-width:52px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.toy-tab.is-on .tt-art{
+  opacity:1;border-color:rgba(255,160,195,.95);
+  box-shadow:0 0 0 2px rgba(255,150,190,.28),0 9px 18px -10px rgba(230,120,155,.95);
+  transform:translateY(-1px) scale(1.06);
+}
+.toy-tab.is-on .tt-name{color:#c4577c}
+.toy-tab:active .tt-art{transform:scale(.92)}
+
+/* ── 12-c. 연타 콤보 ──────────────────────────────────── */
+.combo{
+  position:absolute;left:14px;top:12px;z-index:4;pointer-events:none;
+  display:flex;flex-direction:column;align-items:flex-start;
+  opacity:0;transform:translateY(-6px) scale(.94);
+  transition:opacity .2s var(--ease),transform .24s var(--ease);
+  --cs:46px;
+  --glow:rgba(255,150,200,.55);
+  --edge:rgba(126,96,176,.55);
+  --tone:#ffffff;
+}
+.combo::before{
+  content:"";position:absolute;left:-16px;top:-12px;right:-22px;bottom:-8px;z-index:-1;
+  border-radius:28px;
+  background:radial-gradient(60% 62% at 32% 46%,rgba(255,255,255,.5),rgba(255,255,255,0) 72%);
+}
+.combo.is-on{opacity:1;transform:none}
+.combo[data-tier="1"]{--cs:50px;--glow:rgba(255,110,180,.85);--edge:rgba(176,86,150,.6);--tone:#fff2f8}
+.combo[data-tier="2"]{--cs:55px;--glow:rgba(190,150,255,.95);--edge:rgba(126,86,190,.62);--tone:#f6efff}
+.combo[data-tier="3"]{--cs:60px;--glow:rgba(255,200,110,1);--edge:rgba(186,130,60,.62);--tone:#fff8e2}
+.combo-num{
+  position:relative;display:block;
+  font-size:var(--cs);line-height:.84;font-weight:900;font-style:italic;
+  letter-spacing:-.07em;color:var(--tone);
+  -webkit-text-stroke:1px rgba(148,106,184,.40);
+  text-shadow:0 3px 0 var(--edge),0 8px 20px var(--glow),0 0 4px var(--edge);
+  transform-origin:18% 60%;
+}
+.combo-num.pop{animation:comboPop .45s cubic-bezier(.22,1.5,.36,1)}
+.combo-ghost{
+  position:absolute;left:0;top:-7px;
+  font-size:var(--cs);line-height:.84;font-weight:900;font-style:italic;letter-spacing:-.07em;
+  color:rgba(255,255,255,.5);opacity:0;pointer-events:none;
+  text-shadow:0 1px 0 rgba(140,105,190,.35);
+}
+.combo-ghost.go{animation:comboGhost .45s ease-out both}
+.combo-label{
+  margin:2px 0 0 3px;font-size:9.5px;font-weight:900;letter-spacing:.24em;
+  color:#a486bd;
+  text-shadow:0 1px 0 rgba(255,255,255,.95),0 0 6px rgba(255,255,255,.9);
+}
+.combo[data-tier="3"] .combo-label{color:#c39a5e}
+
+/* ── 12-d. 의성어 글자 ────────────────────────────────── */
+.fx-layer{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden}
+.pop-word{
+  position:absolute;left:0;top:0;white-space:nowrap;
+  font-size:21px;line-height:1;font-weight:900;font-style:italic;letter-spacing:-.03em;
+  color:#fff;opacity:0;
+  -webkit-text-stroke:.9px #fff;
+  paint-order:stroke fill;
+  text-shadow:
+    0 1px 0 rgba(108,62,136,.9),
+    0 -1px 0 rgba(108,62,136,.9),
+    1px 0 0 rgba(108,62,136,.9),
+    -1px 0 0 rgba(108,62,136,.9),
+    0 4px 10px rgba(104,58,134,.7),
+    0 0 16px rgba(255,140,195,.9);
+  transform:translate(-50%,-50%);
+  will-change:transform,opacity;
+}
+.pop-word.go{animation:popRise .7s cubic-bezier(.26,.8,.32,1) both}
+
+@keyframes comboPop{
+  0%{transform:scale(1.25)}
+  55%{transform:scale(.975)}
+  100%{transform:scale(1)}
+}
+@keyframes comboGhost{
+  0%{opacity:.55;transform:translateY(0) scale(1.01)}
+  100%{opacity:0;transform:translateY(-15px) scale(1.08)}
+}
+@keyframes popRise{
+  0%{opacity:0;transform:translate(-50%,-50%) rotate(var(--rot,0deg)) scale(calc(var(--s,1) * .72))}
+  16%{opacity:1}
+  68%{opacity:.92}
+  100%{opacity:0;transform:translate(-50%,-50%) translateY(-40px) rotate(calc(var(--rot,0deg) * 1.35)) scale(var(--s,1))}
+}
+
 .play-bottom{
   position:relative;z-index:5;flex:0 0 auto;
   padding:8px 16px calc(14px + var(--safe-b));
