@@ -236,7 +236,14 @@ export class Keycap {
       this._kw = (w - padX * 2 - gap * (cols - 1)) / cols;
     }
     const kw = this._kw;
-    const kh = Math.min(kw * 0.94, (h - padY * 2 - gap * (rows - 1)) / rows);
+    let kh = Math.min(kw * 0.94, (h - padY * 2 - gap * (rows - 1)) / rows);
+    /* v1.4.0 — 짧은 화면에서만: 키 판 테두리(m)와 아래 그림자까지 화면 안에 들어오게 키 높이를 줄인다 */
+    const m = this.keyLayout === '60' ? 14 : 18;
+    if (h < 360) {
+      const frameH = m + Math.max(9, kh * 0.165) * 0.9;
+      const khLimit = (h - frameH * 2 - gap * (rows - 1)) / rows;
+      if (khLimit > 12) kh = Math.min(kh, khLimit);
+    }
     // 60%는 키가 작아도 22px 아래로 내려가지 않게 (아주 좁은 화면 보호)
     const kwFinal = Math.max(kw, this.keyLayout === '60' ? MIN_KEY : kw);
     const totalW = kwFinal * cols + gap * (cols - 1);
@@ -254,7 +261,6 @@ export class Keycap {
       : Math.max(9, kh * 0.165);
     this.rad = Math.min(kwFinal, kh) * (this.keyLayout === '60' ? 0.20 : 0.17);
     this.pad = 10;
-    const m = this.keyLayout === '60' ? 14 : 18;
     this.plate = { x: ox - m, y: oy - m, w: totalW + m * 2, h: totalH + m * 2 + this.maxDepth * 0.9 };
 
     const old = this.keys;

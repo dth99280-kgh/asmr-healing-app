@@ -101,11 +101,40 @@ export function patternFor(type, kind) {
   return v === undefined ? null : { key, value: v };
 }
 
+/* v1.4.0 — 패턴 정리: 한 번의 진동은 40ms 이하, 전체 길이는 300ms 이하로 다듬는다.
+   길게 한 번 우는 펄스가 남지 않게 하고, 이상값(0/음수/NaN)은 버린다. */
+export const PULSE_MAX = 40;
+export const PATTERN_MAX = 300;
+
+export function normalizePattern(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return null;
+    return Math.max(1, Math.min(PULSE_MAX, Math.round(value)));
+  }
+  if (!Array.isArray(value)) return null;
+  const out = [];
+  let total = 0;
+  for (let i = 0; i < value.length; i++) {
+    const raw = Number(value[i]);
+    if (!Number.isFinite(raw) || raw <= 0) continue;
+    const capped = i % 2 === 0 ? Math.min(PULSE_MAX, raw) : Math.min(80, raw);
+    const v = Math.round(capped);
+    if (v < 1) continue;
+    if (total + v > PATTERN_MAX) break;
+    out.push(v);
+    total += v;
+  }
+  while (out.length && out[out.length - 1] === 0) out.pop();
+  return out.length ? out : null;
+}
+
 /** 지원하지 않는 기기·꺼진 설정에서는 조용히 아무 일도 하지 않는다 */
 export function vibrate(value) {
-  if (value === null || value === undefined) return false;
+  const v = normalizePattern(value);
+  if (v === null) return false;
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
-  try { navigator.vibrate(value); return true; } catch (e) { return false; }
+  try { navigator.vibrate(v); return true; } catch (e) { return false; }
 }
 
 /** 앱이 토이에 넘겨주는 haptic 함수를 만든다 */

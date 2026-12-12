@@ -1,13 +1,17 @@
 /* draw.js — 캔버스 2.5D 드로잉 공용 헬퍼 */
 
 export function roundRect(ctx, x, y, w, h, r) {
-  const rr = Math.min(r, w / 2, h / 2);
+  const ww = Math.max(0, Number(w) || 0);
+  const hh = Math.max(0, Number(h) || 0);
+  const r0 = Number.isFinite(r) ? r : 0;
+  /* v1.4.0 — 아주 작은 캔버스에서 음수 반지름(InvalidStateError)이 나지 않게 */
+  const rr = Math.max(0, Math.min(r0, ww / 2, hh / 2));
   ctx.beginPath();
   ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.arcTo(x + ww, y, x + ww, y + hh, rr);
+  ctx.arcTo(x + ww, y + hh, x, y + hh, rr);
+  ctx.arcTo(x, y + hh, x, y, rr);
+  ctx.arcTo(x, y, x + ww, y, rr);
   ctx.closePath();
 }
 

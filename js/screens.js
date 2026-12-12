@@ -45,6 +45,10 @@ export function renderHome(root) {
   const favs = s.favorites.map((id) => toyById(id)).filter((t) => t && t.ready);
   const total = store.totals();
   const bestJump = store.getBestJump();
+  /* v1.4.0 — 마지막으로 만진 토이를 기억해 '이어서' 진입 문구·대상을 맞춘다 */
+  const lastMeta = toyById(store.getLastToy() || '');
+  const resume = lastMeta && lastMeta.ready ? lastMeta : ready[0];
+  const resumeLabel = lastMeta && lastMeta.ready ? `이어서 ${lastMeta.name}` : '지금 만져보기';
 
   const quick = ready.map((t) => {
     const b = toyBadge(t.id);
@@ -76,7 +80,7 @@ export function renderHome(root) {
       </div>`
     : `<div class="section">
         <div class="section-head"><h2 class="section-title">최근 만진 장난감</h2></div>
-        <p class="empty-note">아직 만진 장난감이 없어요.<br>아래에서 첫 토이를 골라보세요.</p>
+        <p class="empty-note" role="status">아직 만진 장난감이 없어요.<br>아래에서 첫 토이를 골라보세요.</p>
       </div>`;
 
   root.innerHTML = `
@@ -88,7 +92,7 @@ export function renderHome(root) {
       </div>
       <div class="hero-canvas-wrap"><canvas id="hero-canvas" aria-label="말랑이 미리보기"></canvas></div>
       <div class="hero-cta">
-        <button class="btn primary" data-open="squishy">지금 만져보기 ${ARROW}</button>
+        <button class="btn primary" data-open="${resume.id}" aria-label="${resume.name} ${lastMeta && lastMeta.ready ? '이어서 ' : ''}만져보기">${resumeLabel} ${ARROW}</button>
       </div>
     </div>
 
@@ -231,12 +235,15 @@ export function renderFavorites(root) {
   const favs = s.favorites.map((id) => toyById(id)).filter((t) => t && t.ready);
 
   if (!favs.length) {
+    const anyFav = s.favorites.length > 0;
     root.innerHTML = `
-      <div class="card fav-empty">
+      <div class="card fav-empty" role="status">
         <div class="big" aria-hidden="true">🤍</div>
-        <h3>아직 즐겨찾기가 없어요</h3>
-        <p>플레이 화면 오른쪽 위 하트를 누르면<br>여기에 모아둘 수 있어요.</p>
-        <button class="btn primary" data-goto="select" style="margin-top:18px">장난감 고르기 ${ARROW}</button>
+        <h3>${anyFav ? '즐겨찾기가 아직 비어 있어요' : '아직 즐겨찾기가 없어요'}</h3>
+        <p>${anyFav
+          ? '담아둔 토이가 지금은 준비 중이에요.<br>플레이 화면 오른쪽 위 하트로 바로 담을 수 있어요.'
+          : '플레이 화면 오른쪽 위 하트를 누르면<br>여기에 모아둘 수 있어요.'}</p>
+        <button class="btn primary" data-goto="select" style="margin-top:16px">장난감 고르기 ${ARROW}</button>
       </div>`;
     return;
   }
@@ -271,6 +278,8 @@ export function renderSettings(root) {
   const ph = photoTexture;
   const phPreview = ph.active() ? ph.dataURL() : '';
   const phSaved = ph.saved;
+  const online = navigator.onLine !== false;
+  const swReady = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 
   root.innerHTML = `
     <div id="install-slot"></div>
@@ -397,14 +406,28 @@ export function renderSettings(root) {
           <span class="set-title">저장된 데이터</span>
           <span class="set-desc">터치 ${nf(total.touches)}회 · 플레이 ${nf(total.plays)}회 · 즐겨찾기 ${total.favorites}개 · 점프 ${nf(store.getBestJump())}m</span>
         </span>
-        <button class="btn ghost" data-action="reset" style="height:38px;font-size:12px;padding:0 12px">초기화</button>
+        <button class="btn ghost sm" data-action="reset">초기화</button>
+      </div>
+      <div class="set-row">
+        <span class="set-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M7 18h9.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6-1.2A3.6 3.6 0 0 0 7 18Z"/><path d="M3 3l18 18"/></svg>
+        </span>
+        <span class="set-text">
+          <span class="set-title">오프라인 보관</span>
+          <span class="set-desc">${swReady
+            ? '이 기기에 저장되어 인터넷 없이도 열려요'
+            : '처음 한 번 열면 기기에 저장되어 다시 열 수 있어요'}</span>
+        </span>
+        <span class="net-state ${online ? '' : 'off'}" id="net-state" role="status">
+          <i class="dot" aria-hidden="true"></i>${online ? (swReady ? '준비됨' : '준비 중') : '오프라인'}
+        </span>
       </div>
     </div>
 
     <div class="about">
-      <b>몽글꾹 v1.3.8</b> · 9종 + 미니게임 · 무료 · 로그인 없이<br>
+      <b>몽글꾹 v1.4.0</b> · 9종 + 미니게임 · 무료 · 로그인 없이<br>
       기록과 고른 사진은 이 기기에만 저장되고, 오프라인에서도 동작해요.<br>
-      <span style="opacity:.8">소리를 들으며 천천히 숨을 골라보세요.</span>
+      <span style="opacity:.9">소리를 들으며 천천히 숨을 골라보세요.</span>
     </div>
   `;
 }

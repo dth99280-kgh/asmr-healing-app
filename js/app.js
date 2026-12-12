@@ -1,7 +1,7 @@
 /* app.js — 화면 라우팅 · 플레이 루프 · 입력 · PWA 등록 */
 
 import { store } from './store.js';
-import { audio, SOUND_THEMES } from './audio.js';
+import { audio, SOUND_THEMES, TOY_TRIM } from './audio.js';
 import { ART } from './draw.js';
 import { drawStage, stageInfo } from './stage.js';
 import { TOYS, toyById, createToy, themeList, themeIndexOf } from './toys/index.js';
@@ -9,7 +9,7 @@ import { SWITCHES, KEYCAP_LAYOUTS } from './toys/keycap.js';
 import { isNewDesign, shortName } from './showcase.js';
 import { photoTexture } from './photo.js';
 import { SquishyJump } from './game.js';
-import { VIB, VIB_GUIDE, patternFor, makeHaptic, vibrate } from './haptics.js';
+import { VIB, VIB_GUIDE, patternFor, makeHaptic, vibrate, normalizePattern, PULSE_MAX, PATTERN_MAX } from './haptics.js';
 import * as screens from './screens.js';
 
 /* ── 오류 수집 (검증용) ───────────────────────────────── */
@@ -428,6 +428,27 @@ function toast(msg, ms = 2000) {
 
 /* ── 화면 이동 ────────────────────────────────────────── */
 const TAB_OF = { home: 'home', select: 'select', collection: 'collection', settings: 'settings' };
+/* v1.4.0 — 화면별 스크롤 위치 기억 (탭을 돌아다녀도 보던 자리로) */
+const scrollMem = {};
+
+/* ── 오프라인 상태 (v1.4.0) ────────────────────────────── */
+function updateOnlineStatus() {
+  const online = navigator.onLine !== false;
+  const badge = document.getElementById('offline-badge');
+  if (badge) {
+    badge.hidden = online;
+    badge.classList.toggle('is-on', !online);
+  }
+  const slot = document.getElementById('net-state');
+  if (slot) {
+    const swReady = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+    slot.classList.toggle('off', !online);
+    slot.innerHTML = `<i class="dot" aria-hidden="true"></i>${online ? (swReady ? '준비됨' : '준비 중') : '오프라인'}`;
+  }
+  return online;
+}
+window.addEventListener('online', updateOnlineStatus);
+window.addEventListener('offline', updateOnlineStatus);
 
 function paintTabs() {
   const tab = TAB_OF[current] || null;
@@ -457,13 +478,14 @@ function go(name, { force = false, from = null } = {}) {
   if (name === current && !force) return;
   if (name === 'favorites' && from) navReturn = from;
   const prev = current;
+  if (screensEl[prev]) scrollMem[prev] = screensEl[prev].scrollTop;   // v1.4.0
   if (name !== 'favorites' && prev === 'favorites') navReturn = 'select';
   current = name;
   for (const [key, el] of Object.entries(screensEl)) el.classList.toggle('is-active', key === name);
   paintTabs();
   renderScreen(name);
   const el = screensEl[name];
-  if (el) el.scrollTop = 0;
+  if (el) el.scrollTop = scrollMem[name] || 0;                        // v1.4.0
   if (name === 'home') mountHero();
   manageLoop();
 }
@@ -474,6 +496,7 @@ function mountHero() {
   if (!c) return;
   if (!heroToy) heroToy = createToy('squishy', { audio, haptic: toyHaptic('squishy'), theme: 0,
     onAction: (kind, info) => reportAction(heroToy, kind, info) });
+  audio.setToy('squishy');
   if (heroToy && heroToy.setPhotoTexture) {
     heroToy.setPhotoTexture(photoTexture.canvas, photoTexture.version, photoTexture.name);
   }
@@ -507,6 +530,7 @@ function openToy(id, { silent = false } = {}) {
 
 function mountPlay(meta) {
   playId = meta.id;
+  store.setLastToy(meta.id);   // v1.4.0 — 홈에서 '이어서' 진입
   const themeId = store.getTheme(meta.id);
   playToy = createToy(meta.id, {
     audio,
@@ -517,6 +541,7 @@ function mountPlay(meta) {
     onAction: (kind, info) => reportAction(playToy, kind, info),
   });
   if (!playToy) return;
+  audio.setToy(meta.id);
   if (playToy.setPhotoTexture) {
     playToy.setPhotoTexture(photoTexture.canvas, photoTexture.version, photoTexture.name);
   }
@@ -563,6 +588,7 @@ function mountPlay(meta) {
 function closePlay({ fromHistory = false } = {}) {
   if (!playOpen) return;
   playOpen = false;
+  audio.setToy(null);
   closeDesignSheet({ silent: true });
   playEl.classList.remove('is-open');
   playEl.setAttribute('aria-hidden', 'true');
@@ -727,6 +753,7 @@ function resizeGameCanvas() {
 function openGame() {
   if (!gameEl || !gameCanvas || !gameCtx) return false;
   audio.unlock();
+  audio.setToy('jump');
   gameOpen = true;
   gameEl.classList.add('is-open');
   gameEl.setAttribute('aria-hidden', 'false');
@@ -745,6 +772,7 @@ function closeGame({ fromHistory = false } = {}) {
   if (!gameOpen) return;
   gameOpen = false;
   gameToy = null;
+  audio.setToy(null);
   hideGameResult();
   if (gameEl) {
     gameEl.classList.remove('is-open');
@@ -1385,6 +1413,23 @@ document.addEventListener('keydown', (e) => {
     else if (sheetOpen) closeDesignSheet();
     else if (!modalBack.hidden) closeModal();
     else if (playOpen) closePlay();
+    return;
+  }
+  /* v1.4.0 — 데스크톱 키보드 조작: 플레이 중 ←/→ 토이 전환, 탭바 ←/→ 포커스 이동 */
+  if (playOpen && !sheetOpen && !gameOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    stepToy(e.key === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement &&
+      document.activeElement.closest && document.activeElement.closest('#tabbar')) {
+    const tabs = [...tabbar.querySelectorAll('.tab')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i >= 0) {
+      e.preventDefault();
+      tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length].focus();
+    }
+    return;
   }
   if ((e.key === 'Enter' || e.key === ' ') && document.activeElement) {
     const a = document.activeElement;
@@ -1439,6 +1484,7 @@ window.addEventListener('appinstalled', () => { deferredPrompt = null; paintInst
 
 /* ── 시작 ─────────────────────────────────────────────── */
 function boot() {
+  window.__ASMR_T0 = performance.now();
   // URL ?art=A|B|C 로 시안을 고정할 수 있다 (기본 B — 2026-12 사용자가 고른 "쫀득 3D")
   // ?toy=<id>&play=1 — 1탭 진입(매니페스트 shortcut) : 해당 토이 플레이 화면을 바로 연다
   let deepToy = null;
@@ -1453,6 +1499,7 @@ function boot() {
   syncAudio();
   go('home', { force: true });
   paintTabs();
+  updateOnlineStatus();
   paintGameBest(store.getBestJump());
   // v1.3.8 — 기기에 저장해 둔 얼굴 사진이 있으면 말랑이에 다시 얹는다
   if (store.getPhotoSave()) {
@@ -1462,12 +1509,20 @@ function boot() {
   }
   if (deepToy) requestAnimationFrame(() => { if (!playOpen) openToy(deepToy); });
 
-  // 오디오 잠금 해제 (첫 제스처)
+  // 오디오 잠금 해제 (첫 제스처) — 브라우저가 막고 있으면 한 번만 부드럽게 안내
+  let unlockHinted = false;
   const unlockOnce = () => {
     audio.unlock();
     syncAudio();
     window.removeEventListener('pointerdown', unlockOnce);
     window.removeEventListener('keydown', unlockOnce);
+    setTimeout(() => {
+      const silent = audio.ctx && audio.ctx.state !== 'running';
+      if (silent && store.state.settings.sound && !unlockHinted) {
+        unlockHinted = true;
+        toast('소리는 화면을 한 번 더 누르면 켜져요', 2000);
+      }
+    }, 220);
   };
   window.addEventListener('pointerdown', unlockOnce, { passive: true });
   window.addEventListener('keydown', unlockOnce);
@@ -1484,10 +1539,9 @@ function boot() {
     if (document.hidden) stopLoop();
     else manageLoop();
   });
-
   window.__ASMR = {
     ready: true,
-    version: '1.3.8',
+    version: '1.4.0',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -1513,6 +1567,8 @@ function boot() {
     stageInfo: () => stageInfo(),
     audioState: () => (audio.ctx ? audio.ctx.state : 'none'),
     vibTable: () => ({ ...VIB }),
+    vibNormalize: (v) => normalizePattern(v),
+    vibLimits: () => ({ pulse: PULSE_MAX, pattern: PATTERN_MAX }),
     audioGain: () => (audio.master ? Math.round(audio.master.gain.value * 100) / 100 : null),
     audioUnlocked: () => audio.unlocked,
     openToy: (id) => openToy(id),
@@ -1627,6 +1683,79 @@ function boot() {
       newMark: !(document.getElementById('gr-new') || {}).hidden,
     }),
     jumpPlays: () => Number(store.state.jumpPlays) || 0,
+    /* v1.4.0 — 디테일 패스 검증용 */
+    online: () => navigator.onLine !== false,
+    offlineBadge: () => {
+      const b = document.getElementById('offline-badge');
+      return b ? { hidden: b.hidden, on: b.classList.contains('is-on'), text: b.textContent.trim() } : null;
+    },
+    netState: () => (document.getElementById('net-state') || {}).textContent || '',
+    lastToy: () => store.getLastToy(),
+    heroCta: () => {
+      const b = document.querySelector('.hero-cta .btn');
+      return b ? { text: b.textContent.trim(), toy: b.dataset.open } : null;
+    },
+    scrollState: () => ({ screen: current, top: screensEl[current] ? screensEl[current].scrollTop : 0, mem: { ...scrollMem } }),
+    setScroll: (v) => { if (screensEl[current]) screensEl[current].scrollTop = v; return screensEl[current].scrollTop; },
+    audioToy: () => audio.toy,
+    toyTrim: (t) => TOY_TRIM[t] || 1,
+    audioPeaks: (types, runs) => audio.renderPeaks(types || undefined, runs ? { runs } : undefined),
+    audioVolume: (v) => { audio.setVolume(v); return audio.volume; },
+    audioBurst: (type, n) => audio.renderBurstPeak(type, n),
+    audioLimiter: () => (audio.tone && audio.tone.lim ? Math.round(audio.tone.lim.threshold.value) : null),
+    reducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    motion: (el) => {
+      const n = typeof el === 'string' ? document.querySelector(el) : el;
+      if (!n) return null;
+      const cs = getComputedStyle(n);
+      return {
+        transition: cs.transitionDuration, animation: cs.animationDuration,
+        iterations: cs.animationIterationCount, transform: cs.transform,
+      };
+    },
+    touchTargets: () => {
+      const out = [];
+      const sel = 'button,[role="switch"],input[type="range"]';
+      for (const el of document.querySelectorAll(sel)) {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || el.closest('[hidden]')) continue;
+        if (el.closest('.play') && !playOpen) continue;
+        if (el.closest('.game') && !gameOpen) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        if (r.width < 44 || r.height < 44) {
+          out.push({
+            id: el.id || '', cls: String(el.className || '').slice(0, 40),
+            w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10,
+            label: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 20),
+          });
+        }
+      }
+      return out;
+    },
+    layout: () => {
+      const pick = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
+      };
+      return {
+        vw: window.innerWidth, vh: window.innerHeight,
+        docW: document.documentElement.scrollWidth,
+        app: pick('app'), stage: pick('stage'), bottom: pick('play-bottom'),
+        tabbar: pick('tabbar'), screen: current,
+        screenW: screensEl[current] ? [screensEl[current].scrollWidth, screensEl[current].clientWidth] : null,
+      };
+    },
+    bootTime: () => (window.__ASMR_T0 ? Math.round((performance.now() - window.__ASMR_T0) * 10) / 10 : null),
+    loop: () => ({ raf: rafId, play: playOpen, game: gameOpen, toy: playToy ? playToy.type : null }),
+    domCount: () => document.getElementsByTagName('*').length,
+    fxNodes: () => document.querySelectorAll('.pop-word').length,
+    toastText: () => {
+      const ts = [...document.querySelectorAll('.toast')];
+      return ts.length ? ts[ts.length - 1].textContent : '';
+    },
     store,
     toys: TOYS,
     errors: () => window.__ASMR_ERRORS.slice(),

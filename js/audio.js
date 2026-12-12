@@ -36,10 +36,49 @@ export function soundThemeById(id) {
   return SOUND_THEMES.find((t) => t.id === id) || SOUND_THEMES[0];
 }
 
+/* ══════════════════════════════════════════════════
+   v1.4.0 — 토이별 효과음 레벨 맞춤
+   합성음마다 게인 총합이 달라 토이를 바꿀 때 소리 크기가 튄다.
+   대표 음의 실측 피크를 목표(-15dBFS)에 맞추는 트림을 버스에 건다.
+   아래 값은 renderPeaks() 오프라인 렌더로 잰 실측 기준이다.
+   ══════════════════════════════════════════════════ */
+export const TOY_TRIM = {
+  squishy: 0.85,
+  wax: 1.58,
+  keycap: 9.9,
+  slime: 2.62,
+  popit: 4.66,
+  soap: 2.99,
+  bubble: 6.62,
+  sand: 11.88,
+  jelly: 2.23,
+};
+
+/** 토이별 대표 효과음 — 레벨 측정과 회귀 확인에 같은 정의를 쓴다 */
+export const TOY_SOUNDS = {
+  squishy: (e) => e.squishPress(),
+  wax: (e) => e.waxCrack(1),
+  keycap: (e) => e.keyDown('blue'),
+  slime: (e) => e.slimePull(),
+  popit: (e) => e.popitPop(1),
+  soap: (e) => e.soapSlice(),
+  bubble: (e) => e.bubblePop(),
+  sand: (e) => e.sandCarve(),
+  jelly: (e) => e.jellySquish(),
+};
+
+export function toyTrim(type) {
+  const v = TOY_TRIM[type];
+  return Number.isFinite(v) && v > 0 ? v : 1;
+}
+
 export class AudioEngine {
   constructor() {
     this.ctx = null;
     this.master = null;
+    this.bus = null;
+    this.toy = null;
+    this.offline = false;
     this.revSend = null;
     this.conv = null;
     this.noiseBuf = null;
@@ -53,10 +92,10 @@ export class AudioEngine {
     this.unlocked = false;
   }
 
-  /* ── 준비 ─────────────────────────────────────────── */
+  /* ── 준비 ───────────────────────────────────────── */
   ensure() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      if (!this.offline && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
       return this.ctx;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -64,68 +103,171 @@ export class AudioEngine {
     try {
       const ctx = new AC({ latencyHint: 'interactive' });
       this.ctx = ctx;
-
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -16;
-      comp.knee.value = 22;
-      comp.ratio.value = 3.2;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.22;
-
-      const master = ctx.createGain();
-      master.gain.value = this.enabled ? this.volume : 0;
-      this.master = master;
-
-      /* v1.3.8 마스터 톤 체인 — 테마 프리셋이 이 노드들의 값을 바꾼다
-         master → drive(waveshaper) → lowshelf → peaking → highshelf → lowpass → comp */
-      const T = this.themeParams;
-      const drive = ctx.createWaveShaper();
-      drive.curve = this._driveCurve(T.drive);
-      drive.oversample = '2x';
-      const low = ctx.createBiquadFilter();
-      low.type = 'lowshelf';
-      low.frequency.value = T.low;
-      low.gain.value = T.lowGain;
-      const mid = ctx.createBiquadFilter();
-      mid.type = 'peaking';
-      mid.frequency.value = T.mid;
-      mid.Q.value = 1.1;
-      mid.gain.value = T.midGain;
-      const high = ctx.createBiquadFilter();
-      high.type = 'highshelf';
-      high.frequency.value = T.high;
-      high.gain.value = T.highGain;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = T.lp;
-      lp.Q.value = 0.6;
-
-      master.connect(drive);
-      drive.connect(low);
-      low.connect(mid);
-      mid.connect(high);
-      high.connect(lp);
-      lp.connect(comp);
-      comp.connect(ctx.destination);
-      this.tone = { drive, low, mid, high, lp };
-
-      // 짧은 공간감(리버브) 버스 — 노이즈 임펄스로 생성 (감쇠·양은 테마가 정한다)
-      const conv = ctx.createConvolver();
-      conv.buffer = this._impulse(0.55 * T.decay, 2.6);
-      this._impulseKey = `${T.decay}`;
-      const wet = ctx.createGain();
-      wet.gain.value = T.reverb;
-      wet.connect(conv);
-      conv.connect(master);
-      this.revSend = wet;
-      this.conv = conv;
-
-      this.noiseBuf = this._noise(2.2);
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      this._createChain(ctx);
+      if (!this.offline && ctx.state === 'suspended') ctx.resume().catch(() => {});
       return ctx;
     } catch (e) {
       return null;
     }
+  }
+
+  /* v1.4.0 — 노드 체인을 분리해 오프라인 렌더(레벨 측정)에서도 같은 체인을 쓴다.
+     소리 → bus(토이별 트림) → master(볼륨) → drive → EQ → lowpass → 컴프레서 → 리미터 → 출력 */
+  _createChain(ctx) {
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 22;
+    comp.ratio.value = 3.2;
+    comp.attack.value = 0.004;
+    comp.release.value = 0.22;
+
+    /* v1.4.0 — 연타로 피크가 겹칠 때 0dBFS를 넘지 않게 받는 안전 리미터 */
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -3;
+    lim.knee.value = 0;
+    lim.ratio.value = 20;
+    lim.attack.value = 0.001;
+    lim.release.value = 0.12;
+
+    const master = ctx.createGain();
+    master.gain.value = this.enabled ? this.volume : 0;
+    this.master = master;
+
+    /* v1.4.0 — 토이별 레벨 트림 버스 (토이마다 피크 편차를 ±2dB 안으로) */
+    const bus = ctx.createGain();
+    bus.gain.value = toyTrim(this.toy);
+    this.bus = bus;
+
+    const T = this.themeParams;
+    const drive = ctx.createWaveShaper();
+    drive.curve = this._driveCurve(T.drive);
+    drive.oversample = '2x';
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowshelf';
+    low.frequency.value = T.low;
+    low.gain.value = T.lowGain;
+    const mid = ctx.createBiquadFilter();
+    mid.type = 'peaking';
+    mid.frequency.value = T.mid;
+    mid.Q.value = 1.1;
+    mid.gain.value = T.midGain;
+    const high = ctx.createBiquadFilter();
+    high.type = 'highshelf';
+    high.frequency.value = T.high;
+    high.gain.value = T.highGain;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = T.lp;
+    lp.Q.value = 0.6;
+
+    bus.connect(master);
+    master.connect(drive);
+    drive.connect(low);
+    low.connect(mid);
+    mid.connect(high);
+    high.connect(lp);
+    lp.connect(comp);
+    comp.connect(lim);
+    lim.connect(ctx.destination);
+    this.tone = { drive, low, mid, high, lp, comp, lim };
+
+    // 짧은 공간감(리버브) 버스 — 노이즈 임펄스로 생성 (감쇠·양은 테마가 정한다)
+    const conv = ctx.createConvolver();
+    conv.buffer = this._impulse(0.55 * T.decay, 2.6);
+    this._impulseKey = `${T.decay}`;
+    const wet = ctx.createGain();
+    wet.gain.value = T.reverb;
+    wet.connect(conv);
+    conv.connect(bus);
+    this.revSend = wet;
+    this.conv = conv;
+
+    this.noiseBuf = this._noise(2.2);
+    return ctx;
+  }
+
+  /* ── v1.4.0 — 토이별 레벨 트림 ───────────────────── */
+  setToy(type) {
+    this.toy = type || null;
+    if (this.bus) {
+      const g = toyTrim(this.toy);
+      try { this.bus.gain.setTargetAtTime(g, this.ctx.currentTime, 0.02); } catch (e) { this.bus.gain.value = g; }
+    }
+    return this.toy;
+  }
+
+  /** 토이별 대표 효과음의 오프라인 렌더 피크·단기 RMS(dBFS) — 디테일 패스 검증용 */
+  async renderPeaks(types = Object.keys(TOY_TRIM), { dur = 0.9, sampleRate = 22050, winMs = 40, runs = 3 } = {}) {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OAC) return null;
+    const out = {};
+    for (const type of types) {
+      const fn = TOY_SOUNDS[type];
+      if (!fn) continue;
+      let peakDb = 0;
+      let rmsDb = 0;
+      const N = Math.max(1, runs);
+      for (let r = 0; r < N; r++) {
+        const off = new OAC(1, Math.ceil(sampleRate * dur), sampleRate);
+        const e = new AudioEngine();
+        e.offline = true;
+        e.ctx = off;
+        e.volume = this.volume;
+        e.theme = this.theme;
+        e.themeParams = this.themeParams;
+        e.toy = type;
+        e._createChain(off);
+        fn(e);
+        const buf = await off.startRendering();
+        const d = buf.getChannelData(0);
+        let peak = 0;
+        for (let i = 0; i < d.length; i++) {
+          const v = d[i] < 0 ? -d[i] : d[i];
+          if (v > peak) peak = v;
+        }
+        peakDb += 20 * Math.log10(Math.max(1e-6, peak)) / N;
+        /* 단기(40ms) RMS의 최대 — 피크보다 '들리는 크기'에 가깝게 맞추기 위한 값 */
+        const win = Math.max(1, Math.round(sampleRate * winMs / 1000));
+        let rms = 0;
+        for (let s = 0; s + win <= d.length; s += win) {
+          let acc = 0;
+          for (let i = s; i < s + win; i++) acc += d[i] * d[i];
+          const q = Math.sqrt(acc / win);
+          if (q > rms) rms = q;
+        }
+        rmsDb += 20 * Math.log10(Math.max(1e-6, rms)) / N;
+      }
+      out[type] = {
+        peak: Math.round(peakDb * 10) / 10,
+        rms: Math.round(rmsDb * 10) / 10,
+      };
+    }
+    return out;
+  }
+
+  /** 연타 클리핑 검사 — 대표 음을 같은 시점에 여러 번 겹쳐 렌더한 피크(dBFS) */
+  async renderBurstPeak(type = 'wax', repeats = 10, { dur = 1.2, sampleRate = 22050 } = {}) {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const fn = TOY_SOUNDS[type];
+    if (!OAC || !fn) return null;
+    const off = new OAC(1, Math.ceil(sampleRate * dur), sampleRate);
+    const e = new AudioEngine();
+    e.offline = true;
+    e.ctx = off;
+    e.volume = this.volume;
+    e.theme = this.theme;
+    e.themeParams = this.themeParams;
+    e.toy = type;
+    e._createChain(off);
+    for (let i = 0; i < repeats; i++) fn(e);
+    const buf = await off.startRendering();
+    const d = buf.getChannelData(0);
+    let peak = 0;
+    for (let i = 0; i < d.length; i++) {
+      const v = d[i] < 0 ? -d[i] : d[i];
+      if (v > peak) peak = v;
+    }
+    return { dBFS: Math.round(20 * Math.log10(Math.max(1e-6, peak)) * 10) / 10, repeats };
   }
 
   unlock() {
@@ -216,7 +358,7 @@ export class AudioEngine {
     mid.type = 'peaking'; mid.frequency.value = T.mid; mid.Q.value = 1.1; mid.gain.value = T.midGain;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass'; lp.frequency.value = T.lp; lp.Q.value = 0.6;
-    out.connect(low); low.connect(mid); mid.connect(lp); lp.connect(this.master);
+    out.connect(low); low.connect(mid); mid.connect(lp); lp.connect(this.master); /* 프리뷰는 트림 제외 */
 
     [523.25, 659.25, 783.99].forEach((f, i) => {
       const o = ctx.createOscillator();
@@ -288,7 +430,7 @@ export class AudioEngine {
     if (!this.audible) return null;
     const ctx = this.ensure();
     if (!ctx) return null;
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!this.offline && ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
   }
 
@@ -331,7 +473,7 @@ export class AudioEngine {
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
     n.connect(lp); lp.connect(ng);
     const pan = this._pan(ng, (Math.random() - 0.5) * 0.35);
-    pan.connect(this.master);
+    pan.connect(this.bus);
 
     // 젤리 몸통의 낮은 톤
     const o = ctx.createOscillator();
@@ -343,7 +485,7 @@ export class AudioEngine {
     og.gain.setValueAtTime(0.0001, t);
     og.gain.exponentialRampToValueAtTime(0.26, t + 0.02);
     og.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
-    o.connect(og); og.connect(this.master); og.connect(this.revSend);
+    o.connect(og); og.connect(this.bus); og.connect(this.revSend);
     o.start(t); o.stop(t + 0.21);
 
     // 아주 짧은 "쫀" 텍스처
@@ -354,7 +496,7 @@ export class AudioEngine {
     cg.gain.setValueAtTime(0.0001, t);
     cg.gain.exponentialRampToValueAtTime(0.12, t + 0.005);
     cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
-    c.connect(bp); bp.connect(cg); cg.connect(this.master);
+    c.connect(bp); bp.connect(cg); cg.connect(this.bus);
   }
 
   squishDrag() {
@@ -374,7 +516,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(bp); bp.connect(g);
     const pan = this._pan(g, (Math.random() - 0.5) * 0.7);
-    pan.connect(this.master);
+    pan.connect(this.bus);
     pan.connect(this.revSend);
   }
 
@@ -393,7 +535,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.28, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
-    o.connect(g); g.connect(this.master); g.connect(this.revSend);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
     o.start(t); o.stop(t + 0.28);
 
     // 손가락이 떨어질 때의 "뿌"
@@ -406,7 +548,7 @@ export class AudioEngine {
     ng.gain.setValueAtTime(0.0001, t);
     ng.gain.exponentialRampToValueAtTime(0.2, t + 0.008);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
-    n.connect(lp); lp.connect(ng); ng.connect(this.master);
+    n.connect(lp); lp.connect(ng); ng.connect(this.bus);
   }
 
   /* ── 왁뿌볼 ───────────────────────────────────────── */
@@ -430,7 +572,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(hp); hp.connect(pk); pk.connect(g);
     const pan = this._pan(g, (Math.random() - 0.5) * 0.6);
-    pan.connect(this.master);
+    pan.connect(this.bus);
     pan.connect(this.revSend);
 
     // 바삭한 유리질 클릭
@@ -442,7 +584,7 @@ export class AudioEngine {
     og.gain.setValueAtTime(0.0001, t);
     og.gain.exponentialRampToValueAtTime(0.09 + power * 0.05, t + 0.003);
     og.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
-    o.connect(og); og.connect(this.master);
+    o.connect(og); og.connect(this.bus);
     o.start(t); o.stop(t + 0.07);
   }
 
@@ -459,7 +601,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.075, t + 0.03);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-    n.connect(bp); bp.connect(g); g.connect(this.master);
+    n.connect(bp); bp.connect(g); g.connect(this.bus);
   }
 
   waxShatter() {
@@ -474,7 +616,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.55, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
-    n.connect(hp); hp.connect(g); g.connect(this.master); g.connect(this.revSend);
+    n.connect(hp); hp.connect(g); g.connect(this.bus); g.connect(this.revSend);
 
     // 낮은 울림
     const b = ctx.createOscillator();
@@ -485,7 +627,7 @@ export class AudioEngine {
     bg.gain.setValueAtTime(0.0001, t);
     bg.gain.exponentialRampToValueAtTime(0.42, t + 0.01);
     bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
-    b.connect(bg); bg.connect(this.master);
+    b.connect(bg); bg.connect(this.bus);
     b.start(t); b.stop(t + 0.45);
 
     // 유리 조각이 흩어지는 딸랑임
@@ -504,7 +646,7 @@ export class AudioEngine {
       og.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.22 + Math.random() * 0.3);
       o.connect(og);
       const pan = this._pan(og, (Math.random() - 0.5) * 1.4);
-      pan.connect(this.master); pan.connect(this.revSend);
+      pan.connect(this.bus); pan.connect(this.revSend);
       o.start(t + d); o.stop(t + d + 0.6);
     }
   }
@@ -520,7 +662,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.12, t + 0.03);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-    o.connect(g); g.connect(this.master); g.connect(this.revSend);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
     o.start(t); o.stop(t + 0.32);
   }
 
@@ -539,7 +681,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.34, t + 0.0025);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
-      n.connect(bp); bp.connect(g); g.connect(this.master);
+      n.connect(bp); bp.connect(g); g.connect(this.bus);
 
       const o = ctx.createOscillator();
       o.type = 'square';
@@ -549,7 +691,7 @@ export class AudioEngine {
       og.gain.exponentialRampToValueAtTime(0.075, t + 0.004);
       og.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
-      o.connect(lp); lp.connect(og); og.connect(this.master);
+      o.connect(lp); lp.connect(og); og.connect(this.bus);
       o.start(t + 0.002); o.stop(t + 0.035);
     } else if (type === 'red') {
       // 적축: 부드러운 서걱
@@ -560,7 +702,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.3, t + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
-      n.connect(lp); lp.connect(g); g.connect(this.master); g.connect(this.revSend);
+      n.connect(lp); lp.connect(g); g.connect(this.bus); g.connect(this.revSend);
 
       const o = ctx.createOscillator();
       o.type = 'sine';
@@ -570,7 +712,7 @@ export class AudioEngine {
       og.gain.setValueAtTime(0.0001, t);
       og.gain.exponentialRampToValueAtTime(0.22, t + 0.012);
       og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
-      o.connect(og); og.connect(this.master);
+      o.connect(og); og.connect(this.bus);
       o.start(t); o.stop(t + 0.12);
     } else if (type === 'brown') {
       // 갈축: 도각, 중간의 걸리는 느낌
@@ -581,7 +723,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.3, t + 0.004);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
-      n.connect(bp); bp.connect(g); g.connect(this.master); g.connect(this.revSend);
+      n.connect(bp); bp.connect(g); g.connect(this.bus); g.connect(this.revSend);
 
       const o = ctx.createOscillator();
       o.type = 'triangle';
@@ -591,7 +733,7 @@ export class AudioEngine {
       og.gain.setValueAtTime(0.0001, t);
       og.gain.exponentialRampToValueAtTime(0.18, t + 0.008);
       og.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
-      o.connect(og); og.connect(this.master);
+      o.connect(og); og.connect(this.bus);
       o.start(t); o.stop(t + 0.12);
     } else {
       // 무접점: 깊은 보글
@@ -603,7 +745,7 @@ export class AudioEngine {
       og.gain.setValueAtTime(0.0001, t);
       og.gain.exponentialRampToValueAtTime(0.34, t + 0.012);
       og.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-      o.connect(og); og.connect(this.master); og.connect(this.revSend);
+      o.connect(og); og.connect(this.bus); og.connect(this.revSend);
       o.start(t); o.stop(t + 0.26);
 
       const n = this._noiseSrc(t, 0.2);
@@ -613,7 +755,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.24, t + 0.016);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
-      n.connect(lp); lp.connect(g); g.connect(this.master); g.connect(this.revSend);
+      n.connect(lp); lp.connect(g); g.connect(this.bus); g.connect(this.revSend);
     }
   }
 
@@ -631,7 +773,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(light ? 0.14 : 0.11, t + 0.003);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
-    n.connect(f); f.connect(g); g.connect(this.master);
+    n.connect(f); f.connect(g); g.connect(this.bus);
 
     if (light) {
       const o = ctx.createOscillator();
@@ -641,7 +783,7 @@ export class AudioEngine {
       og.gain.setValueAtTime(0.0001, t);
       og.gain.exponentialRampToValueAtTime(0.045, t + 0.003);
       og.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
-      o.connect(og); og.connect(this.master);
+      o.connect(og); og.connect(this.bus);
       o.start(t); o.stop(t + 0.05);
     }
   }
@@ -666,7 +808,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(bp); bp.connect(g);
     const pan = this._pan(g, (Math.random() - 0.5) * 0.5);
-    pan.connect(this.master); pan.connect(this.revSend);
+    pan.connect(this.bus); pan.connect(this.revSend);
 
     // 점성이 버티는 낮은 톤
     const o = ctx.createOscillator();
@@ -680,7 +822,7 @@ export class AudioEngine {
     og.gain.setValueAtTime(0.0001, t);
     og.gain.exponentialRampToValueAtTime(0.055, t + 0.04);
     og.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(lp); lp.connect(og); og.connect(this.master);
+    o.connect(lp); lp.connect(og); og.connect(this.bus);
     o.start(t); o.stop(t + dur + 0.02);
   }
 
@@ -696,7 +838,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.22, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
-    n.connect(hp); hp.connect(g); g.connect(this.master); g.connect(this.revSend);
+    n.connect(hp); hp.connect(g); g.connect(this.bus); g.connect(this.revSend);
 
     const o = ctx.createOscillator();
     o.type = 'triangle';
@@ -706,7 +848,7 @@ export class AudioEngine {
     og.gain.setValueAtTime(0.0001, t);
     og.gain.exponentialRampToValueAtTime(0.17, t + 0.006);
     og.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-    o.connect(og); og.connect(this.master); og.connect(this.revSend);
+    o.connect(og); og.connect(this.bus); og.connect(this.revSend);
     o.start(t); o.stop(t + 0.14);
 
     // 튀어오른 방울의 작은 소리
@@ -723,7 +865,7 @@ export class AudioEngine {
       pg.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.06);
       p.connect(pg);
       const pan = this._pan(pg, (Math.random() - 0.5) * 1.2);
-      pan.connect(this.master); pan.connect(this.revSend);
+      pan.connect(this.bus); pan.connect(this.revSend);
       p.start(t + d); p.stop(t + d + 0.08);
     }
   }
@@ -743,7 +885,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
     n.connect(lp); lp.connect(g);
     const pan = this._pan(g, (Math.random() - 0.5) * 0.4);
-    pan.connect(this.master);
+    pan.connect(this.bus);
   }
 
   /* ── 팝잇 · 뽁뽁이 ─────────────────────────────────── */
@@ -763,7 +905,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
     o.connect(g);
     const pan = this._pan(g, (Math.random() - 0.5) * 0.7);
-    pan.connect(this.master); pan.connect(this.revSend);
+    pan.connect(this.bus); pan.connect(this.revSend);
     o.start(t); o.stop(t + 0.12);
 
     // 실리콘 튕기는 클릭
@@ -774,7 +916,7 @@ export class AudioEngine {
     ng.gain.setValueAtTime(0.0001, t);
     ng.gain.exponentialRampToValueAtTime(0.14, t + 0.002);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
-    n.connect(bp); bp.connect(ng); ng.connect(this.master);
+    n.connect(bp); bp.connect(ng); ng.connect(this.bus);
   }
 
   bubblePop() {
@@ -793,7 +935,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
     o.connect(g);
     const pan = this._pan(g, (Math.random() - 0.5) * 1.1);
-    pan.connect(this.master); pan.connect(this.revSend);
+    pan.connect(this.bus); pan.connect(this.revSend);
     o.start(t); o.stop(t + 0.09);
 
     const n = this._noiseSrc(t, 0.03);
@@ -803,7 +945,7 @@ export class AudioEngine {
     ng.gain.setValueAtTime(0.0001, t);
     ng.gain.exponentialRampToValueAtTime(0.1, t + 0.002);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.026);
-    n.connect(hp); hp.connect(ng); ng.connect(this.master);
+    n.connect(hp); hp.connect(ng); ng.connect(this.bus);
   }
 
   /* ── 비누 자르기 ──────────────────────────────────── */
@@ -825,7 +967,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(hp); hp.connect(pk); pk.connect(g);
     const pan = this._pan(g, (Math.random() - 0.5) * 0.6);
-    pan.connect(this.master); pan.connect(this.revSend);
+    pan.connect(this.bus); pan.connect(this.revSend);
   }
 
   soapCrumble() {
@@ -841,7 +983,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.07, t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-    n.connect(bp); bp.connect(g); g.connect(this.master);
+    n.connect(bp); bp.connect(g); g.connect(this.bus);
   }
 
   /* ── 모래 자르기 ──────────────────────────────────── */
@@ -864,7 +1006,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(bp); bp.connect(g);
     const pan = this._pan(g, (Math.random() - 0.5) * 0.8);
-    pan.connect(this.master);
+    pan.connect(this.bus);
 
     // 낮게 깔리는 모래 울림
     const lp = ctx.createBiquadFilter();
@@ -873,7 +1015,7 @@ export class AudioEngine {
     lpg.gain.setValueAtTime(0.0001, t);
     lpg.gain.exponentialRampToValueAtTime(0.045, t + 0.02);
     lpg.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
-    n.connect(lp); lp.connect(lpg); lpg.connect(this.master);
+    n.connect(lp); lp.connect(lpg); lpg.connect(this.bus);
   }
 
   /** 관통한 모래가 쏟아지는 낮은 사르르 — v1.3.6 */
@@ -894,7 +1036,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(lp); lp.connect(g);
     const pan = this._pan(g, (Math.random() - 0.5) * 0.5);
-    pan.connect(this.master);
+    pan.connect(this.bus);
 
     const o = ctx.createOscillator();
     o.type = 'sine';
@@ -904,7 +1046,7 @@ export class AudioEngine {
     og.gain.setValueAtTime(0.0001, t);
     og.gain.exponentialRampToValueAtTime(0.028 * power, t + 0.03);
     og.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
-    o.connect(og); og.connect(this.master);
+    o.connect(og); og.connect(this.bus);
     o.start(t); o.stop(t + 0.55);
   }
 
@@ -923,7 +1065,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.24, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-    o.connect(g); g.connect(this.master); g.connect(this.revSend);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
     o.start(t); o.stop(t + 0.18);
 
     // 젤리 표면이 눌리는 질퍽한 텍스처
@@ -936,7 +1078,7 @@ export class AudioEngine {
     ng.gain.setValueAtTime(0.0001, t);
     ng.gain.exponentialRampToValueAtTime(0.1, t + 0.008);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
-    n.connect(lp); lp.connect(ng); ng.connect(this.master);
+    n.connect(lp); lp.connect(ng); ng.connect(this.bus);
   }
 
   jellyWobble() {
@@ -956,7 +1098,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.0001, st);
       g.gain.exponentialRampToValueAtTime(i ? 0.09 : 0.17, st + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, st + 0.34);
-      o.connect(g); g.connect(this.master); g.connect(this.revSend);
+      o.connect(g); g.connect(this.bus); g.connect(this.revSend);
       o.start(st); o.stop(st + 0.36);
     });
   }
@@ -979,7 +1121,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.07, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-    o.connect(g); g.connect(this.master);
+    o.connect(g); g.connect(this.master); /* UI음은 토이 트림 제외 */
     o.start(t); o.stop(t + 0.1);
   }
 
@@ -994,7 +1136,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.13, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-    o.connect(g); g.connect(this.master); g.connect(this.revSend);
+    o.connect(g); g.connect(this.master); g.connect(this.revSend); /* UI음은 토이 트림 제외 */
     o.start(t); o.stop(t + 0.18);
   }
 
@@ -1011,7 +1153,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.0001, st);
       g.gain.exponentialRampToValueAtTime(0.06, st + 0.03);
       g.gain.exponentialRampToValueAtTime(0.0001, st + 0.6);
-      o.connect(g); g.connect(this.master); g.connect(this.revSend);
+      o.connect(g); g.connect(this.master); g.connect(this.revSend); /* 웰컴도 트림 제외 */
       o.start(st); o.stop(st + 0.65);
     });
   }

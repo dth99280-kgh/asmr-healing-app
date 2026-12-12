@@ -56,6 +56,7 @@ function defaults() {
     },
     keycapSwitch: 'blue',
     keycapLayout: '2x3',
+    lastToy: null,             // v1.4.0 — 마지막으로 만진 토이 (홈 '이어서' 진입)
     best: { jump: 0 },         // v1.3.8 — 미니게임 최고 기록
     jumpPlays: 0,              // v1.3.8 — 미니게임 플레이 횟수
     createdAt: Date.now(),
@@ -97,6 +98,7 @@ function merge(base, saved) {
   for (const k of Object.keys(out.theme)) out.theme[k] = migrateThemeValue(k, out.theme[k]);
   out.keycapSwitch = ['blue', 'red', 'brown', 'topre'].includes(saved.keycapSwitch) ? saved.keycapSwitch : 'blue';
   out.keycapLayout = ['2x2', '2x3', '60'].includes(saved.keycapLayout) ? saved.keycapLayout : '2x3';
+  out.lastToy = TOY_IDS.includes(saved.lastToy) ? saved.lastToy : null;
   out.best = { jump: Math.max(0, Math.min(1e7, Number(saved.best && saved.best.jump) || 0)) };
   out.jumpPlays = Math.max(0, Math.min(1e7, Number(saved.jumpPlays) || 0));
   out.createdAt = Number(saved.createdAt) || base.createdAt;
@@ -187,6 +189,20 @@ export const store = {
     let touches = 0, plays = 0;
     for (const id of TOY_IDS) { touches += this.state.stats[id].touches; plays += this.state.stats[id].plays; }
     return { touches, plays, favorites: this.state.favorites.length };
+  },
+
+  /* v1.4.0 — 마지막 토이 기억 */
+  getLastToy() {
+    const id = this.state.lastToy;
+    return TOY_IDS.includes(id) ? id : null;
+  },
+
+  setLastToy(id) {
+    if (!TOY_IDS.includes(id)) return null;
+    if (this.state.lastToy === id) return id;
+    this.state.lastToy = id;
+    this.save('lastToy');
+    return id;
   },
 
   /* v1.3.8 — 사운드 테마 */

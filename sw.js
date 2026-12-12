@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.3.8';
+const VERSION = 'v1.4.0';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -70,13 +70,15 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       } catch (e) {
-        return (await caches.match('./index.html')) || (await caches.match(req)) || Response.error();
+        return (await caches.match('./index.html', { ignoreSearch: true }))
+          || (await caches.match(req, { ignoreSearch: true })) || Response.error();
       }
     })());
     return;
   }
 
   // 정적 자산: 네트워크 우선 → 오프라인이면 캐시
+  // v1.4.0 — index.html이 ?v=1.4.0 으로 요청해도 설치 때 받아둔 항목과 맞도록 ignoreSearch
   event.respondWith((async () => {
     try {
       const res = await fetch(req);
@@ -86,7 +88,7 @@ self.addEventListener('fetch', (event) => {
       }
       return res;
     } catch (e) {
-      const hit = await caches.match(req);
+      const hit = await caches.match(req, { ignoreSearch: true });
       if (hit) return hit;
       return new Response('', { status: 504, statusText: 'offline' });
     }
