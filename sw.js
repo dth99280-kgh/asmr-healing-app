@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.3.0';
+const VERSION = 'v1.3.1';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [

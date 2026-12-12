@@ -120,20 +120,21 @@ export class Keycap {
   }
 
   pointerMove(id, x, y) {
+    if (!this.pointers.has(id)) return false;
     const cur = this.pointers.get(id);
-    if (!cur) return false;
     const k = this._hit(x, y);
-    if (k && k !== cur) {
-      this._releaseKey(cur);
-      this._pressKey(k, id);
-    }
+    if (k === cur) return true;
+    // 손가락이 키에서 벗어나면 키를 놓는다 (키판 밖으로 나가도 눌린 채 남지 않게)
+    if (cur) this._releaseKey(cur);
+    if (k) this._pressKey(k, id);
+    else this.pointers.set(id, null);
     return true;
   }
 
   pointerUp(id) {
+    if (!this.pointers.has(id)) return false;
     const cur = this.pointers.get(id);
-    if (!cur) return false;
-    this._releaseKey(cur);
+    if (cur) this._releaseKey(cur);
     this.pointers.delete(id);
     return true;
   }

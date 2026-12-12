@@ -175,6 +175,8 @@ export class Sand {
     if (!b) return;
     const ci = clamp(Math.round(((x - b.x0) / b.w) * (COLS - 1)), 0, COLS - 1);
     const surf = this.surfaceY(ci);
+    // 모래 표면 위 공중에서 끌면 파지 않는다
+    if (y < surf - 30) return;
     // 표면보다 아래를 누르면 조금 더 깊게
     const deep = clamp(1 + Math.max(0, y - surf) * 0.03, 0.9, 2.8);
     const depth = b.h * 0.012 * strength * deep;

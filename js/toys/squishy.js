@@ -102,7 +102,7 @@ export class Squishy {
     this.w = w; this.h = h;
     this.cx = w / 2;
     this.cy = h * 0.47;
-    this.R = Math.min(w * 0.345, h * 0.275);
+    this.R = Math.min(w * 0.30, h * 0.255);
     if (!this.pts.length) this._initPoints();
     else {
       const s = this.R / prevR;
@@ -148,13 +148,27 @@ export class Squishy {
   }
 
   /* ── 입력 ───────────────────────────────────────── */
+  /* 변형된 실루엣 안쪽(또는 살짝 바깥)을 잡을 수 있다 — 늘어난 끝도 잡힌다 */
+  _hit(lx, ly) {
+    const pts = this.pts;
+    if (pts.length >= 3) {
+      let inside = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+        if ((yi > ly) !== (yj > ly) && lx < ((xj - xi) * (ly - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+      if (inside) return true;
+    }
+    return Math.hypot(lx, ly) <= this.R * 1.22;
+  }
+
   pointerDown(id, x, y) {
     const lx = x - this.cx, ly = y - this.cy;
-    const dist = Math.hypot(lx, ly);
-    if (dist > this.R * 1.18) return false;
+    if (!this._hit(lx, ly)) return false;
     this.dents.set(id, {
       x: lx, y: ly, sx: lx, sy: ly, depth: 0, v: 0, held: true,
-      stretch: false, dx: 0, dy: 0, t0: this.t,
+      stretch: false, pullX: 0, pullY: 0, pvx: 0, pvy: 0, tx: 0, ty: 0,
+      dragLen: 0, t0: this.t,
     });
     this.pressCount++;
     this.blink = 1;
@@ -165,18 +179,24 @@ export class Squishy {
   pointerMove(id, x, y) {
     const d = this.dents.get(id);
     if (!d) return false;
-    let lx = x - this.cx, ly = y - this.cy;
-    const dl = Math.hypot(lx, ly);
-    const maxR = this.R * 0.92;
-    if (dl > maxR) { lx = (lx / dl) * maxR; ly = (ly / dl) * maxR; }
-    d.x = lx; d.y = ly;
-    const ddx = x - this.cx - d.sx, ddy = y - this.cy - d.sy;
-    const len = Math.hypot(ddx, ddy);
-    if (len > this.R * 0.09) d.stretch = true;
-    d.dx = clamp(ddx / this.R, -0.62, 0.62);
-    d.dy = clamp(ddy / this.R, -0.62, 0.62);
+    const R = this.R;
+    const lx = x - this.cx, ly = y - this.cy;
+    // 손가락이 공 밖으로 멀리 나가도 '누르는 중심'은 표면에 붙여 둔다
+    const dl = Math.hypot(lx, ly) || 1e-4;
+    const holdR = R * 1.04;
+    d.x = dl > holdR ? (lx / dl) * holdR : lx;
+    d.y = dl > holdR ? (ly / dl) * holdR : ly;
 
-    this.dragAcc += len;
+    // 잡은 점에서 손가락까지 — 이 길이만큼 쭉 늘어난다
+    let px = lx - d.sx, py = ly - d.sy;
+    const pl = Math.hypot(px, py);
+    const maxPull = R * 1.95;
+    if (pl > maxPull) { px = (px / pl) * maxPull; py = (py / pl) * maxPull; }
+    d.tx = px; d.ty = py;
+    if (pl > R * 0.06) d.stretch = true;
+
+    this.dragAcc += Math.abs(pl - d.dragLen);
+    d.dragLen = pl;
     const now = this.t;
     if (this.dragAcc > this.R * 0.16 && now - this.lastCreak > 0.10) {
       this.dragAcc = 0;
@@ -191,12 +211,15 @@ export class Squishy {
     if (!d) return false;
     d.held = false;
     d.stretch = false;
+    d.tx = 0; d.ty = 0;
     if (!this.idle) { this.audio?.squishRelease(); this.haptic?.('release'); }
     return true;
   }
 
   cancelAll() {
-    for (const d of this.dents.values()) { d.held = false; d.stretch = false; }
+    for (const d of this.dents.values()) {
+      d.held = false; d.stretch = false; d.tx = 0; d.ty = 0;
+    }
   }
 
   poke(x, y) { this.pointerDown('poke', x, y); }
@@ -227,6 +250,7 @@ export class Squishy {
     if (this.blink > 0) this.blink = Math.max(0, this.blink - dt * 4.4);
 
     // 눌림 깊이 스프링 (손을 떼면 살짝 튀어나오는 오버슈트)
+    // + 당김 스프링 (손을 떼면 출렁이며 원래대로)
     for (const [id, d] of this.dents) {
       d.depth += d.v * dt;
       const target = d.held ? 1 : 0;
@@ -235,38 +259,108 @@ export class Squishy {
       d.v += (-(d.depth - target) * k - d.v * c) * dt;
       if (d.depth < -0.42) { d.depth = -0.42; if (d.v < 0) d.v *= -0.3; }
       if (d.depth > 1.25) { d.depth = 1.25; if (d.v > 0) d.v *= 0.2; }
-      if (!d.held && Math.abs(d.depth) < 0.003 && Math.abs(d.v) < 0.03) this.dents.delete(id);
+
+      const kp = d.held ? 520 : 190;
+      const cp = d.held ? 34 : 6.8;
+      d.pvx += ((d.held ? d.tx : 0) - d.pullX) * kp * dt - d.pvx * cp * dt;
+      d.pvy += ((d.held ? d.ty : 0) - d.pullY) * kp * dt - d.pvy * cp * dt;
+      d.pullX += d.pvx * dt;
+      d.pullY += d.pvy * dt;
+
+      if (!d.held && Math.abs(d.depth) < 0.003 && Math.abs(d.v) < 0.03
+        && Math.hypot(d.pullX, d.pullY) < 0.5 && Math.hypot(d.pvx, d.pvy) < 4) {
+        this.dents.delete(id);
+      }
     }
 
     const breath = 1 + Math.sin(t * 1.35 + this.seed) * 0.013;
     const kp = 330, cp = 11;
 
+    // 전체 당김 — 많이 늘어날수록 몸통이 살짝 가늘어져 부피를 지킨다
+    let pullMax = 0;
+    let pullN = 0;
+    for (const d of this.dents.values()) {
+      // 화면 밖으로 잘려 나가지 않도록 당김 길이를 방향별로 제한
+      const pl = Math.hypot(d.tx, d.ty);
+      if (pl > 0.001) {
+        const ux = d.tx / pl, uy = d.ty / pl;
+        const rx = ux >= 0 ? (this.w - this.cx - 14) : (this.cx - 14);
+        const ry = uy >= 0 ? (this.h - this.cy - 14) : (this.cy - 14);
+        const room = 1 / Math.hypot(ux / Math.max(24, rx), uy / Math.max(24, ry));
+        const maxLen = Math.max(0, (room - R * 0.92) / 1.35);
+        if (pl > maxLen) {
+          d.tx = ux * maxLen;
+          d.ty = uy * maxLen;
+        }
+      }
+      pullMax = Math.max(pullMax, Math.hypot(d.pullX, d.pullY));
+      if (Math.hypot(d.pullX, d.pullY) > R * 0.05) pullN++;
+    }
+    this.elong = pullMax / R;
+    const shrink = 1 - 0.24 * Math.min(1.4, this.elong);
+    const neckDamp = 1 / Math.sqrt(Math.max(1, pullN));
+
+    const cap = R * 2.6;
+    const bx = this.cx - 10, by = this.cy - 10;         // 왼쪽/위 여유
+    const ox = this.w - this.cx - 10, oy = this.h - this.cy - 10;   // 오른쪽/아래 여유
+    this.clipped = false;
+
     for (const p of this.pts) {
-      let tx = Math.cos(p.ang) * R * breath;
-      let ty = Math.sin(p.ang) * R * 0.945 * breath;
+      let tx = Math.cos(p.ang) * R * breath * shrink;
+      let ty = Math.sin(p.ang) * R * 0.945 * breath * shrink;
       const baseLen = Math.hypot(tx, ty) || 1;
       const nx = tx / baseLen, ny = ty / baseLen;
 
       for (const d of this.dents.values()) {
-        const dx = tx - d.x, dy = ty - d.y;
-        const dist = Math.hypot(dx, dy) || 1e-4;
-        const infl = R * 1.22;
-        if (dist >= infl) continue;
-        const f = Math.pow(1 - dist / infl, 1.75);
-        const amt = R * 0.54 * f * d.depth;
-        tx -= nx * amt;
-        ty -= ny * amt;
-        if (d.stretch) {
-          const sm = Math.min(1, Math.max(0, d.depth));
-          tx += d.dx * R * 0.55 * f * sm;
-          ty += d.dy * R * 0.55 * f * sm;
+        const pullLen = Math.hypot(d.pullX, d.pullY);
+        const pulling = pullLen > R * 0.03;
+        // 당기고 있으면 눌림은 풀린다 — 안쪽으로 당기는 힘이 늘어남을 상쇄하지 않게
+        const pressW = 1 - Math.min(1, pullLen / (R * 0.62)) * 0.95;
+
+        if (d.depth > 0.001 && pressW > 0.03) {
+          const dx = tx - d.x, dy = ty - d.y;
+          const dist = Math.hypot(dx, dy) || 1e-4;
+          const infl = R * 1.55;
+          if (dist < infl) {
+            const f = Math.pow(1 - dist / infl, 1.6);
+            const amt = R * 0.60 * f * d.depth * pressW;
+            tx -= nx * amt;
+            ty -= ny * amt;
+          }
+        }
+
+        if (pulling) {
+          // 손가락 방향 쪽 점일수록 더 멀리 끌려간다 — 끝이 뾰족해지는 테이퍼
+          const ux = d.pullX / pullLen, uy = d.pullY / pullLen;
+          const bl = Math.hypot(tx, ty) || 1e-4;
+          const align = clamp((tx / bl) * ux + (ty / bl) * uy, 0, 1);
+          const w = Math.pow(align, 2.6);
+          const grip = Math.min(1, Math.max(0, d.depth));
+          const amt = pullLen * 1.35 * w * grip;
+          tx += ux * amt;
+          ty += uy * amt;
+          // 끝으로 갈수록 옆을 모아 뾰족한 손가락 모양으로 — 늘어난 끝이 넙적하지 않게
+          const along = tx * ux + ty * uy;
+          const sx2 = tx - along * ux, sy2 = ty - along * uy;
+          const squeeze = 0.55 * Math.pow(w, 2.2) * grip;
+          tx -= sx2 * squeeze;
+          ty -= sy2 * squeeze;
+          // 몸통과 늘어난 끝 사이의 목만 좁게 조인다 (몸통은 동그랗게)
+          const nw = Math.exp(-Math.pow((align - 0.72) / 0.17, 2));
+          const pin = R * 0.22 * nw * Math.min(1.2, pullLen / R) * grip * neckDamp;
+          tx -= nx * pin;
+          ty -= ny * pin;
         }
       }
 
       // 과도한 변형 방지
       const tl = Math.hypot(tx, ty);
-      const cap = R * 1.75;
       if (tl > cap) { tx = (tx / tl) * cap; ty = (ty / tl) * cap; }
+      // 캔버스 밖으로 잘려 나가지 않게 (스플라인 여유 2px)
+      if (tx < -bx) { tx = -bx; this.clipped = true; }
+      else if (tx > ox) { tx = ox; this.clipped = true; }
+      if (ty < -by) { ty = -by; this.clipped = true; }
+      else if (ty > oy) { ty = oy; this.clipped = true; }
 
       p.vx += ((tx - p.x) * kp - p.vx * cp) * dt;
       p.vy += ((ty - p.y) * kp - p.vy * cp) * dt;
@@ -333,7 +427,9 @@ export class Squishy {
 
     /* 2) 접지 그림자 — 눌리면 조금 넓어지고 옅어진다 */
     if (this.shadow) {
-      const sw = this.shadow.w * (1 + pressed * 0.05);
+      const bb0 = this._bbox(pts);
+      const wide = clamp(bb0.w / (2 * R), 1, 1.9);
+      const sw = this.shadow.w * (1 + pressed * 0.05) * wide;
       const sh = this.shadow.h * (1 + pressed * 0.04);
       ctx.save();
       ctx.globalAlpha = 1 - pressed * 0.14;
@@ -353,20 +449,23 @@ export class Squishy {
 
     // 곰돌이 귀 (몸통 뒤)
     if (T.deco === 'bear') this._drawEars(ctx, pts, T);
-    // 복숭아 잎 (몸통 뒤에서 쑥)
-    if (T.deco === 'peach') this._drawLeaf(ctx, cx, cy, R);
+    // 복숭아 잎 (몸통 뒤에서 쑥) — 늘어나도 실제 몸통 꼭대기를 따라간다
+    if (T.deco === 'peach') this._drawLeaf(ctx, pts);
 
-    /* 3) 몸통 — 실루엣으로 클립한 뒤 고해상도 텍스처를 살짝 늘려 그린다 */
+    /* 3) 몸통 — 실루엣으로 클립한 뒤 고해상도 텍스처를 변형 폭에 맞춰 늘려 그린다;
+       크게 늘어난 끝까지 텍스처가 따라가 잘리거나 비지 않는다 */
     const bb = this._bbox(pts);
-    const sqx = clamp(bb.w / (2 * R), 0.88, 1.18);
-    const sqy = clamp(bb.h / (2 * R), 0.88, 1.18);
+    const bcx = bb.cx, bcy = bb.cy;
+    /* 텍스처는 변형된 실루엣 전체를 덮도록 균일하게 키운다 (방향별로 늘리면
+       대각선으로 당길 때 텍스처 타원 밖이 비어 잘린 것처럼 보인다) */
+    const sq = clamp((bb.rad / R) * 1.08, 0.92, 3.4);
     const S = this.body ? this.body.w : R * 2.6;
 
     ctx.save();
     closedSpline(ctx, pts);
     ctx.clip();
-    ctx.translate(cx, cy);
-    ctx.scale(sqx, sqy);
+    ctx.translate(bcx, bcy);
+    ctx.scale(sq, sq);
     ctx.translate(-cx, -cy);
     if (this.body) ctx.drawImage(this.body.canvas, cx - S / 2, cy - S / 2, S, S);
     ctx.restore();
@@ -443,7 +542,7 @@ export class Squishy {
       if (p.y < minY) minY = p.y;
       if (p.y > maxY) maxY = p.y;
     }
-    return { w: maxX - minX, h: maxY - minY };
+    return { w: maxX - minX, h: maxY - minY, minX, maxX, minY, maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, rad: Math.max(...pts.map((p) => Math.hypot(p.x - (minX + maxX) / 2, p.y - (minY + maxY) / 2))) };
   }
 
   /* ── 아트 레이어 생성 ─────────────────────────────── */
@@ -852,9 +951,11 @@ export class Squishy {
     ctx.restore();
   }
 
-  _drawLeaf(ctx, cx, cy, R) {
+  _drawLeaf(ctx, pts) {
+    const R = this.R;
+    const top = pts.reduce((a, b) => (b.y < a.y ? b : a), pts[0]);
     ctx.save();
-    ctx.translate(cx + R * 0.04, cy - R * 0.93);
+    ctx.translate(top.x + R * 0.04, top.y + R * 0.02);
     ctx.rotate(-0.25);
     const g = ctx.createLinearGradient(0, -R * 0.2, 0, R * 0.1);
     g.addColorStop(0, '#c4ebc0');
@@ -988,6 +1089,11 @@ export class Squishy {
   }
 
   debug() {
+    const bb = this._bbox(this.pts);
+    let pull = 0;
+    for (const d of this.dents.values()) pull = Math.max(pull, Math.hypot(d.pullX, d.pullY));
+    let reach = 0;
+    for (const p of this.pts) reach = Math.max(reach, Math.hypot(p.x, p.y));
     return {
       type: 'squishy',
       theme: this.themeInfo.id,
@@ -995,6 +1101,12 @@ export class Squishy {
       pressed: +this.pressedAmount().toFixed(3),
       dents: this.dents.size,
       maxDisp: +this.maxDisp().toFixed(2),
+      stretch: +(pull / (this.R || 1)).toFixed(3),
+      pullPx: +pull.toFixed(1),
+      reach: +(reach / (this.R || 1)).toFixed(2),
+      extent: [Math.round(bb.minX), Math.round(bb.maxX), Math.round(bb.minY), Math.round(bb.maxY)],
+      span: [+(bb.w / (2 * this.R)).toFixed(2), +(bb.h / (2 * this.R)).toFixed(2)],
+      clipped: !!this.clipped,
       points: this.pts.length,
       R: Math.round(this.R),
       presses: this.pressCount,
