@@ -52,7 +52,7 @@ asmr-healing-app/
 ├─ screenshots/               검증 스크린샷 21장
 └─ tests/
    ├─ test_app.py             Playwright 자동 검증 (모바일/소형/데스크톱/오프라인)
-   └─ report.json             마지막 실행 결과 (117/117 통과)
+   └─ report.json             마지막 실행 결과 (141/141 통과)
 ```
 
 ## 3. 9종 장난감
