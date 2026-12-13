@@ -48,6 +48,11 @@ export const SAND_THEMES = [
 const COLS = 120;
 const TAU = Math.PI * 2;
 
+/* v1.4.1 — 다 긁은 뒤 새 모래까지 기다리는 시간 (팝잇·뽁뽁이와 같은 결) */
+const SAND_WAIT = 0.9;
+const DONE_LABEL_AT = 0.3;
+const DONE_RATIO = 0.09;   // 남은 모래가 처음의 9% 이하 + 손가락을 뗐을 때 완료
+
 /* 시안별 모래 재료 — v1.3.7에서 6종에 같은 결(캐시·스페큘러·접지 그림자)을 입힌다 */
 const SAND_STYLE = {
   A: { gloss: 0.90, ridge: 0.80, form: 0.70, grain: 0.060, tray: 0.80, spec: 0.80 },
@@ -96,6 +101,11 @@ export class Sand {
     this.cutEver = false;
     this.cutSoundAt = 0;
 
+    /* v1.4.1 — 다 긁으면 다른 장난감처럼 알아서 새 모래 */
+    this.doneT = -1;          // -1 = 진행 중, 0부터 완료 뒤 대기 시간
+    this.initSum = 0;         // 처음 모래 총량 (remainRatio의 분모)
+    this.sandRounds = 1;      // 새 모래가 몇 번째인지
+
     /* v1.3.7 — 정적 아트 레이어 캐시 */
     this._artKey = '';
     this.trayLayer = null;
@@ -131,6 +141,7 @@ export class Sand {
       const s = this.bed.h / prevBedH;
       for (let i = 0; i < COLS; i++) this.heights[i] *= s;
       this.baseH *= s;
+      this.initSum *= s;   // 완료 대기 중 리사이즈돼도 remainRatio가 흔들리지 않게
     }
     this.grainColor = shade(this.themeInfo.s4, -0.1);
     this.grainLight = shade(this.themeInfo.s1, 0.3);
@@ -148,6 +159,8 @@ export class Sand {
         + Math.sin((i / COLS) * TAU * 8.4 + 1.3) * this.bed.h * 0.004;
       this.heights.push(base + ripple);
     }
+    this.initSum = this.heights.reduce((a, v) => a + v, 0);
+    this.doneT = -1;
     this.carve = 0;
     this.grains = [];
     this.moves = 0;
@@ -188,6 +201,11 @@ export class Sand {
 
   /* ── 입력 ───────────────────────────────────────── */
   pointerDown(id, x, y) {
+    // 완료 뒤 대기 중 탭 — 기다리지 않고 새 모래를 바로 준다 (어떤 좌표든)
+    if (this.doneT >= 0) {
+      this._newSand();
+      return true;
+    }
     const b = this.bed;
     if (!b) return false;
     if (x < b.x0 - 10 || x > b.x1 + 10 || y < b.top - 10 || y > b.floorY + 10) return false;
@@ -339,7 +357,21 @@ export class Sand {
   reset() {
     this.pts.clear();
     this.grains = [];
+    this._initSand();   // doneT도 함께 -1로 돌아간다
+  }
+
+  /* v1.4.1 — 새 모래 (테마·아트 캐시는 그대로) */
+  _newSand() {
     this._initSand();
+    this.sandRounds++;
+  }
+
+  /** 남은 모래 비율 (처음 총량 대비) */
+  remainRatio() {
+    if (!this.initSum) return 1;
+    let s = 0;
+    for (let i = 0; i < COLS; i++) s += this.heights[i] || 0;
+    return s / this.initSum;
   }
 
   /* ── 물리 ───────────────────────────────────────── */
@@ -348,6 +380,15 @@ export class Sand {
     this.t += dt;
     if (!this.heights.length) return;
     const b = this.bed;
+
+    // 완료 — 다 긁었고 손가락이 하나도 닿아 있지 않을 때. 0.9초 뒤 새 모래.
+    if (this.doneT >= 0) {
+      this.doneT += dt;
+      if (this.doneT >= SAND_WAIT) this._newSand();
+    } else if (this.pts.size === 0 && this.remainRatio() <= DONE_RATIO) {
+      this.doneT = 0;
+      if (!this.idle) { this.audio?.uiPop?.(); this.haptic?.('soft'); }
+    }
 
     // 골(바닥까지 판 자리) 옆인지 — 이웃 열이 바닥에 닿았는지로 본다
     const floorEps = b.h * 0.02;
@@ -583,6 +624,26 @@ export class Sand {
 
     ctx.restore();
 
+    // 다 긁었을 때의 안내 — 흰 알약 + 테마 잉크 (트레이 아래 여백에 놓아 넘치지 않는다)
+    if (this.doneT >= 0) {
+      const a = clamp(this.doneT * 2.2, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a;
+      const label = this.doneT > DONE_LABEL_AT ? '새 모래 준비!' : '다 긁었어요!';
+      const fs = Math.max(11, Math.min(15, this.w * 0.036));
+      ctx.font = `800 ${fs}px -apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(label).width + 30;
+      const ly = b.floorY + fs + 12;
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      roundRect(ctx, this.w / 2 - tw / 2, ly - fs, tw, fs * 2, fs);
+      ctx.fill();
+      ctx.fillStyle = shade(T.deep, -0.25);
+      ctx.fillText(label, this.w / 2, ly + 0.5);
+      ctx.restore();
+    }
+
     if (t0 && !built) {
       const dt = performance.now() - t0;
       this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
@@ -784,6 +845,11 @@ export class Sand {
       moves: this.moves,
       digTotal: +this.digTotal.toFixed(1),
       pointers: this.pts.size,
+      remainRatio: +this.remainRatio().toFixed(3),
+      doneT: +(this.doneT < 0 ? -1 : this.doneT).toFixed(3),
+      done: this.doneT >= 0,
+      label: this.doneT >= 0 ? (this.doneT > DONE_LABEL_AT ? '새 모래 준비!' : '다 긁었어요!') : '',
+      sandRounds: this.sandRounds,
       bed: this.bed ? {
         x0: +this.bed.x0.toFixed(1), x1: +this.bed.x1.toFixed(1),
         top: +this.bed.top.toFixed(1), floorY: +this.bed.floorY.toFixed(1),

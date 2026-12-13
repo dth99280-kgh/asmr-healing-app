@@ -101,7 +101,7 @@ export const TOYS = [
     desc: '골을 파면 흘러내리는 키네틱 샌드',
     accent: 'linear-gradient(150deg,#fffaf2,#f6cfa0)',
     glow: 'rgba(246,205,160,.55)',
-    hint: '모래 위를 드래그해 골을 파보세요',
+    hint: '모래를 그어 자르세요 · 다 긁으면 새 모래가 와요',
   },
   {
     id: 'jelly', name: '젤리', tag: '탱글 쫀득', order: 9, ready: true,
