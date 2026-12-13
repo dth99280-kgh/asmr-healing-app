@@ -624,7 +624,7 @@ export class Sand {
 
     ctx.restore();
 
-    // 다 긁었을 때의 안내 — 흰 알약 + 테마 잉크 (트레이 아래 여백에 놓아 넘치지 않는다)
+    // 다 긁었을 때의 안내 — 흰 알약 + 테마 잉크 (빈 트레이 바닥 위에 놓는다)
     if (this.doneT >= 0) {
       const a = clamp(this.doneT * 2.2, 0, 1);
       ctx.save();
@@ -635,7 +635,8 @@ export class Sand {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const tw = ctx.measureText(label).width + 30;
-      const ly = b.floorY + fs + 12;
+      // 트레이 안 바닥 위 — 아래로 매달리지 않아 320·가로에서도 트레이 밖으로 넘치지 않는다
+      const ly = b.floorY - fs - 8;
       ctx.fillStyle = 'rgba(255,255,255,0.9)';
       roundRect(ctx, this.w / 2 - tw / 2, ly - fs, tw, fs * 2, fs);
       ctx.fill();
