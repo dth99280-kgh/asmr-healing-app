@@ -46,6 +46,27 @@ export const SQUISHY_THEMES = [
     c1: '#fefcff', c2: '#e8e3f5', c3: '#c9c2e0', deep: '#a49bc4', shadow: '#8f86b0',
     cheek: '#ffc0d0', eye: '#4a4258', deco: 'sprinkle', gloss: 1.25,
   },
+  /* v1.5.0 2단계 — 말랑이 새 디자인 4종 (deco = 몸통 위에 실제로 그리는 표면 디테일) */
+  {
+    id: 'steambun', name: '찐빵', swatch: 'linear-gradient(150deg,#fffdf8,#efdfc6)',
+    c1: '#fffefa', c2: '#fdf3e4', c3: '#efdfc6', deep: '#d3bd9c', shadow: '#c2a986',
+    cheek: '#ffb3a0', eye: '#6b5340', deco: 'steam', gloss: 1.0, bg: 'steam',
+  },
+  {
+    id: 'butter', name: '버터', swatch: 'linear-gradient(150deg,#fffdf0,#ffdf94)',
+    c1: '#fffefa', c2: '#fff3cf', c3: '#ffdf94', deep: '#e0b45c', shadow: '#c9a04c',
+    cheek: '#ffab8a', eye: '#7d5a2a', deco: 'swirl', gloss: 1.2, bg: 'butter',
+  },
+  {
+    id: 'catpaw', name: '고양이 발바닥', swatch: 'linear-gradient(150deg,#fff8f5,#f6c9cc)',
+    c1: '#fffcf9', c2: '#ffeae6', c3: '#f6c9cc', deep: '#d9a2a8', shadow: '#c78c94',
+    cheek: '#ff9db0', eye: '#5f4548', deco: 'paw', gloss: 1.15, bg: 'paw',
+  },
+  {
+    id: 'chocobread', name: '초코 크림빵', swatch: 'linear-gradient(150deg,#f7e6d4,#8a5a3c)',
+    c1: '#f9ecdc', c2: '#e2bfa0', c3: '#b07d58', deep: '#7d5134', shadow: '#6a432a',
+    cheek: '#ff9f8a', eye: '#3f2a1c', deco: 'choco', gloss: 1.05, bg: 'choco',
+  },
 ];
 
 const N = 18;
@@ -567,6 +588,12 @@ export class Squishy {
     // 민트 크림 토핑 — 사진 위에는 얹지 않는다
     if (T.deco === 'cream' && !this.texture) this._drawCream(ctx, cx, cy, R, pts);
 
+    // v1.5.0 2단계 — 찐빵 주름 · 버터 소용돌이 · 발바닥 · 코코아 가루
+    if (T.deco === 'steam' && !this.texture) this._drawPleats(ctx, cx, cy, R, pts, T);
+    if (T.deco === 'swirl' && !this.texture) this._drawButterSwirl(ctx, cx, cy, R, pts, T);
+    if (T.deco === 'paw' && !this.texture) this._drawPawPrint(ctx, cx, cy, R);
+    if (T.deco === 'choco' && !this.texture) this._drawChocoDust(ctx, cx, cy, R);
+
     // 얼굴
     this._drawFace(ctx, cx, cy, R, T, pressed, P);
 
@@ -954,6 +981,117 @@ export class Squishy {
       ]);
     }
 
+    ctx.restore();
+  }
+
+  /* ── v1.5.0 2단계 표면 디테일 ──────────────────────── */
+
+  /* 찐빵 — 꼭대기에서 방사하는 주름과 고운 밀가루 가루 */
+  _drawPleats(ctx, cx, cy, R, pts, T) {
+    const top = pts.reduce((a, b) => (b.y < a.y ? b : a), pts[0]);
+    const bx = (top.x + cx) / 2;
+    const by = top.y + R * 0.05;
+    ctx.save();
+    ctx.strokeStyle = rgba(mix(T.deep, '#ffffff', 0.25), 0.55);
+    ctx.lineWidth = Math.max(1.4, R * 0.028);
+    ctx.lineCap = 'round';
+    for (let i = -4; i <= 4; i++) {
+      const a = -Math.PI / 2 + i * 0.20;
+      ctx.beginPath();
+      ctx.moveTo(bx + Math.cos(a) * R * 0.30, by + Math.sin(a) * R * 0.26);
+      ctx.quadraticCurveTo(bx + Math.cos(a) * R * 0.52, by + Math.sin(a) * R * 0.12, bx + Math.cos(a) * R * 0.40, by - R * 0.02);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath();
+    ctx.ellipse(bx, by - R * 0.04, R * 0.10, R * 0.07, 0, 0, TAU);
+    ctx.fill();
+    // 밀가루 가루
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    const rnd = mulberry(4411 + this.theme * 17);
+    for (let i = 0; i < 26; i++) {
+      const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.82;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.88, R * (0.006 + rnd() * 0.012), 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* 버터 — 위쪽에 한 번 휘돌아 올라간 크림 리본 */
+  _drawButterSwirl(ctx, cx, cy, R, pts, T) {
+    const top = pts.reduce((a, b) => (b.y < a.y ? b : a), pts[0]);
+    const bx = (top.x + cx) / 2;
+    const by = top.y + R * 0.10;
+    ctx.save();
+    // 리본 그림자
+    ellipseGrad(ctx, bx + R * 0.03, by + R * 0.10, R * 0.34, R * 0.12, [
+      [0, 'rgba(150,110,50,0.18)'], [1, 'rgba(150,110,50,0)'],
+    ]);
+    ctx.beginPath();
+    ctx.moveTo(bx - R * 0.30, by + R * 0.06);
+    ctx.bezierCurveTo(bx - R * 0.34, by - R * 0.18, bx + R * 0.10, by - R * 0.22, bx + R * 0.06, by - R * 0.02);
+    ctx.bezierCurveTo(bx + R * 0.02, by + R * 0.10, bx - R * 0.14, by + R * 0.10, bx - R * 0.16, by + R * 0.02);
+    const g = ctx.createLinearGradient(bx, by - R * 0.2, bx, by + R * 0.1);
+    g.addColorStop(0, '#fffef6');
+    g.addColorStop(1, '#ffe6a8');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = Math.max(1, R * 0.014);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /* 고양이 발바닥 — 몸통 아래쪽에 도장처럼 찍힌 자국 */
+  _drawPawPrint(ctx, cx, cy, R) {
+    ctx.save();
+    const px = cx, py = cy + R * 0.66;
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#f28fa6';
+    ctx.beginPath();
+    ctx.ellipse(px, py + R * 0.10, R * 0.16, R * 0.12, 0, 0, TAU);
+    ctx.fill();
+    for (const [ox, k] of [[-0.24, 0.06], [-0.08, 0.062], [0.08, 0.062], [0.24, 0.06]]) {
+      ctx.beginPath();
+      ctx.ellipse(px + ox * R, py - R * 0.08, R * k, R * k * 0.9, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(px - R * 0.04, py + R * 0.06, R * 0.06, R * 0.03, -0.3, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* 초코 크림빵 — 코코아 가루와 초코칩 */
+  _drawChocoDust(ctx, cx, cy, R) {
+    ctx.save();
+    const rnd = mulberry(5522 + this.theme * 23);
+    ctx.fillStyle = 'rgba(255,250,240,0.45)';
+    for (let i = 0; i < 26; i++) {
+      const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.86;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.88, R * (0.008 + rnd() * 0.014), 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(58,38,24,0.72)';
+    for (let i = 0; i < 9; i++) {
+      const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.78;
+      const s = R * (0.022 + rnd() * 0.020);
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.86);
+      ctx.rotate(rnd() * TAU);
+      ctx.beginPath();
+      ctx.moveTo(-s, -s * 0.7);
+      ctx.lineTo(s * 0.9, -s * 0.9);
+      ctx.lineTo(s, s * 0.7);
+      ctx.lineTo(-s * 0.8, s * 0.9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
   }
 

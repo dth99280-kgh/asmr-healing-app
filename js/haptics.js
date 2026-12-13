@@ -13,12 +13,27 @@ export const VIB = {
   drag: 6,
   release: 9,
 
-  /* 키캡 — 4축 유지 */
+  /* 키캡 — 6축 (v1.5.0 3단계: 택타일·조약돌 추가) */
   keytap: 7,
   'keytap-blue': [8, 14, 10],     // 청축: 짧고 강한 두 번
   'keytap-red': 6,                // 적축: 한 번 부드럽게
   'keytap-brown': 12,             // 갈축: 중간 한 번
   'keytap-topre': [20, 20, 24],   // 무접점: 길고 무르게 두 번
+  'keytap-tactile': [11, 10, 15], // 택타일: 범프에서 한 번 버티고 세게
+  'keytap-pebble': [6, 8, 7],     // 조약돌: 가볍게 세 번 또각
+
+  /* 도파민존 — 피젯보드 */
+  fidgetSwitch: [8, 12, 9],
+  fidgetTick: 4,
+  fidgetZip: [3, 7, 3, 7, 4],
+  fidgetPress: 14,
+  fidgetPop: [10, 16, 7],
+  fidgetSpin: [4, 10, 3, 10, 4],
+
+  /* 도파민존 — 철판 아이스크림 */
+  iceScrape: [3, 8, 4],
+  iceRoll: 8,
+  iceDone: [10, 30, 14, 30, 20],
 
   /* 말랑이 */
   squishPress: [14, 12, 8],
@@ -80,16 +95,24 @@ export const VIB_TOY = {
   sand: { carve: 'sandCarve', dig: 'sandDig', drag: 'sandCarve', cut: 'sandCut', release: 'soft' },
   jelly: { press: 'jellyPress', wobble: 'jellyWobble', release: 'jellyWobble' },
   jump: { jump: 'jump', land: 'land', clear: 'clear', speed: 'speed', end: 'end', bump: 'fail' },
+  fidget: {
+    flip: 'fidgetSwitch', tick: 'fidgetTick', zip: 'fidgetZip',
+    press: 'fidgetPress', popbtn: 'fidgetPop', spin: 'fidgetSpin',
+  },
+  icecream: {
+    scrape: 'iceScrape', roll: 'iceRoll', newtray: 'iceDone', done: 'iceDone',
+  },
 };
 
 /** 설정 화면에 보여줄 짧은 안내 — 어떤 상황을 패턴으로 나눴는지 */
 export const VIB_GUIDE = [
-  { key: 'keycap', label: '키캡 4축' },
+  { key: 'keycap', label: '키캡 6축' },
   { key: 'bubble', label: '버블팝' },
   { key: 'slime', label: '슬라임 늘어남·끊김' },
   { key: 'wax', label: '왁뿌 균열·파열' },
   { key: 'soap', label: '자르기' },
   { key: 'sand', label: '모래 관통' },
+  { key: 'fidget', label: '피젯보드 5종' },
   { key: 'result', label: '성공·실패·보상' },
 ];
 

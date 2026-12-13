@@ -15,11 +15,15 @@ const KEY_STYLE = {
   C: { spec: 1.12, topRefl: 1.05, step: 1.05, side: 1.05, contact: 1.05, plate: 1.0, pressShade: 1.0 },
 };
 
+/* v1.5.0 3단계 — 축 4종 → 6종. 감각 문구는 말랑꾹 최신판(12-13)의 6축 표기를 따랐다.
+   sense = 버튼에 두 번째 줄로 보이는 감각어, feel = 패널에 한 줄로 보이는 몸느낌 설명 */
 export const SWITCHES = [
-  { id: 'blue', name: '청축', desc: '찰칵', color: '#8fc7ff' },
-  { id: 'red', name: '적축', desc: '서걱', color: '#ff9f9f' },
-  { id: 'brown', name: '갈축', desc: '도각', color: '#d8b184' },
-  { id: 'topre', name: '무접점', desc: '보글', color: '#c4b3f5' },
+  { id: 'blue', name: '청축', desc: '찰칵', sense: '찰칵 클릭', feel: '짧고 단단 · 바닥에서 톡 튕김', color: '#8fc7ff' },
+  { id: 'red', name: '적축', desc: '서걱', sense: '매끈 조용', feel: '길고 가볍 · 스르륵 끝까지', color: '#ff9f9f' },
+  { id: 'brown', name: '갈축', desc: '살짝', sense: '살짝 걸림', feel: '중간쯤 살짝 걸렸다 넘어감', color: '#d8b184' },
+  { id: 'topre', name: '무접점', desc: '보글', sense: '목직 쫀득', feel: '가장 깊고 무르게 · 느리게 돌아옴', color: '#c4b3f5' },
+  { id: 'tactile', name: '택타일', desc: '도각', sense: '도각 걸림', feel: '뚜렷한 중간 범프 · 묵직하게 걸린 뒤 톡', color: '#7fd7b2' },
+  { id: 'pebble', name: '조약돌', desc: '또각', sense: '또각 맑음', feel: '짧게 닿는 둥근 감촉 · 맑게 또각', color: '#f2c14e' },
 ];
 
 /* 스위치 4종의 키감 프로파일 (v1.3.3)
@@ -50,6 +54,21 @@ export const SWITCH_PROFILES = {
     travel: 1.08,
     downStiff: 360, downDamp: 23, kick: 4.0,
     upStiff: 200, upDamp: 17, bottomRest: 0.02, minPress: -0.14,
+  },
+  /* v1.5.0 3단계 — 택타일: 갈축보다 이르고(0.34) 좁은(0.06) 범프에서 묵직하게 버틴다.
+     저항(drag)이 크고 넘어설 때 스냅(snap)이 세서 "도각" 하고 확 걸린다. */
+  tactile: {
+    travel: 0.88,
+    downStiff: 1230, downDamp: 28, kick: 6.3,
+    upStiff: 840, upDamp: 19, bottomRest: 0.18, minPress: -0.10,
+    bump: { at: 0.34, width: 0.06, drag: 430, snap: 4.1 },
+  },
+  /* v1.5.0 3단계 — 조약돌: 둥글게 닿아 짧게 반발한다. 복원 스프링이 세고 감쇠가 커
+     손을 떼면 가장 빨리 제자리로 돌아온다(짧은 반발). */
+  pebble: {
+    travel: 0.95,
+    downStiff: 760, downDamp: 26, kick: 6.4,
+    upStiff: 1620, upDamp: 31, bottomRest: 0.12, minPress: -0.07,
   },
 };
 
@@ -90,11 +109,11 @@ export const KEYCAP_THEMES = [
   },
   {
     id: 'paw', name: '고양이 발바닥', swatch: 'linear-gradient(150deg,#fff2f7,#eda3bd)',
-    colors: [PAL('#ffcfe0', '#fff2f7', '#eda3bd', '#a85478'), CREAM],
+    colors: [PAL('#ffcfe0', '#fff2f7', '#eda3bd', '#a85478'), CREAM], icons: ['paw'],
   },
   {
     id: 'melon', name: '수박', swatch: 'linear-gradient(150deg,#eafbdd,#8ecb74 55%,#ffb3c2)',
-    colors: [PAL('#a9d98a', '#effbe0', '#7db35e', '#4f7a39'), PAL('#ffb3c2', '#fff0f4', '#ea8a9e', '#a85268')],
+    colors: [PAL('#a9d98a', '#effbe0', '#7db35e', '#4f7a39'), PAL('#ffb3c2', '#fff0f4', '#ea8a9e', '#a85268')], icons: ['melon'],
   },
   {
     id: 'milk', name: '우유', swatch: 'linear-gradient(150deg,#ffffff,#f0e6d6)',
@@ -102,13 +121,507 @@ export const KEYCAP_THEMES = [
   },
   {
     id: 'ocean', name: '바다', swatch: 'linear-gradient(150deg,#eef9ff,#7fc3e8)',
-    colors: [PAL('#bfe6fa', '#f2fbff', '#8fc7e6', '#4b7f9e'), PAL('#a8ead9', '#eefdf8', '#77cab6', '#3f7f6e')],
+    colors: [PAL('#bfe6fa', '#f2fbff', '#8fc7e6', '#4b7f9e'), PAL('#a8ead9', '#eefdf8', '#77cab6', '#3f7f6e')], bg: 'water',
   },
   {
     id: 'night', name: '별밤', swatch: 'linear-gradient(150deg,#efeaff,#7f74c9)',
+    colors: [PAL('#cfc6f5', '#f4f0ff', '#a99ce6', '#61538f'), PAL('#ffe9b8', '#fffaea', '#e6cd8a', '#8f7430')], bg: 'night',
+  },
+  /* v1.5.0 2단계 — 말랑꾹 최신 키캡 13종 + 기존 디자인에 아이콘 레전드.
+     icons = 키캡 상판에 실제로 그리는 그림(글자 대신). bg = 배경 질감. */
+  {
+    id: 'tomato', name: '토마토', swatch: 'linear-gradient(150deg,#ffe7e2,#e8553f)',
+    colors: [PAL('#ffb3a6', '#fff1ee', '#e87362', '#a83a2c'), PAL('#a9d98a', '#f2fce2', '#7fb35e', '#4f7a39')],
+    icons: ['tomato', 'leaf'], bg: 'tomato',
+  },
+  {
+    id: 'kingcap', name: '대왕키캡', swatch: 'linear-gradient(150deg,#fff4f8,#c9a6f0)',
+    colors: [PAL('#ffd3e0', '#fff3f8', '#e6a2b9', '#a3506f'), PAL('#d9d0ff', '#f5f1ff', '#b3a3ea', '#5f4d9c')],
+    icons: ['kingcap'], bg: 'pearl',
+  },
+  {
+    id: 'ice', name: '얼음', swatch: 'linear-gradient(150deg,#f4fdff,#a8d8ec 60%,#7fb6d9)',
+    colors: [PAL('#cfeaf8', '#f6feff', '#9cc7de', '#4f7f9a'), PAL('#e6f6ff', '#ffffff', '#bcdcee', '#5e8ba6')],
+    icons: ['ice'], bg: 'frost',
+  },
+  {
+    id: 'mandu', name: '만두 클리커', swatch: 'linear-gradient(150deg,#fffdf6,#eeddbd)',
+    colors: [PAL('#fff1d6', '#fffdf4', '#e8d4ac', '#9a8151'), PAL('#fffaf0', '#ffffff', '#efe2c8', '#8f7a52')],
+    icons: ['mandu'], bg: 'steam',
+  },
+  {
+    id: 'clover', name: '네잎클로버', swatch: 'linear-gradient(150deg,#f6fff0,#8ecf74)',
+    colors: [PAL('#c6ecae', '#f2fce6', '#8ecf74', '#4a7c37'), PAL('#e6f7cf', '#fbfff4', '#b8e096', '#5f8f45')],
+    icons: ['clover'], bg: 'clover',
+  },
+  {
+    id: 'eggfry', name: '계란 후라이', swatch: 'linear-gradient(150deg,#fffef8,#ffd15c)',
+    colors: [PAL('#fffdf6', '#ffffff', '#efe6d2', '#a3937c'), PAL('#ffe19b', '#fffbea', '#f2c45c', '#9a7522')],
+    icons: ['eggfry'], bg: 'butter',
+  },
+  {
+    id: 'piano', name: '피아노', swatch: 'linear-gradient(140deg,#ffffff 40%,#3a3340 41%,#3a3340 60%,#ffffff 61%)',
+    colors: [PAL('#ffffff', '#ffffff', '#e6dfe8', '#3a3340'), PAL('#3f3846', '#5a5262', '#2a2430', '#f6f1f8')],
+    icons: ['piano'], bg: 'piano',
+  },
+  {
+    id: 'pudding', name: '푸딩', swatch: 'linear-gradient(150deg,#fff8dc,#f2c15c 60%,#a9713a)',
+    colors: [PAL('#ffe9a8', '#fffbe6', '#e6c46a', '#8f6b21'), PAL('#e8c98f', '#fff6df', '#c9a05e', '#7d5a2a')],
+    icons: ['pudding'], bg: 'candy',
+  },
+  {
+    id: 'cloudbread', name: '구름 빵', swatch: 'linear-gradient(150deg,#ffffff,#dfeaff)',
+    colors: [PAL('#ffffff', '#ffffff', '#e2ebfa', '#7f8fae'), PAL('#dcecff', '#f7fbff', '#b9d2ee', '#5f7f9e')],
+    icons: ['cloudbread'], bg: 'clouds',
+  },
+  {
+    id: 'tteokku', name: '두쫀쿠', swatch: 'linear-gradient(150deg,#fffdf8,#e8d6bc 60%,#5a3a2c)',
+    colors: [PAL('#f7ecd9', '#fffdf8', '#e2cdae', '#8f7452'), PAL('#e6d5c0', '#fffaf2', '#c9a98a', '#6b4f35')],
+    icons: ['tteokku'], bg: 'steam',
+  },
+  {
+    id: 'squirrel', name: '다람쥐', swatch: 'linear-gradient(150deg,#fff6e6,#c98a4b)',
+    colors: [PAL('#e6b98a', '#fff4e2', '#c98a4b', '#7d4f24'), PAL('#f2d9b0', '#fffaf0', '#d9b788', '#8f6b3a')],
+    icons: ['squirrel'], bg: 'autumn',
+  },
+  {
+    id: 'halfmoon', name: '반달 클래식', swatch: 'linear-gradient(150deg,#f4f1ff,#6a6396 60%,#2f2b4a)',
     colors: [PAL('#cfc6f5', '#f4f0ff', '#a99ce6', '#61538f'), PAL('#ffe9b8', '#fffaea', '#e6cd8a', '#8f7430')],
+    icons: ['halfmoon'], bg: 'moon',
+  },
+  {
+    id: 'strawberry', name: '딸기', swatch: 'linear-gradient(150deg,#fff3f6,#f2607e 62%,#8ecb74)',
+    colors: [PAL('#ffc4d2', '#fff2f6', '#ea8a9e', '#a83a52'), PAL('#f7d9e2', '#fffafb', '#e0b3c2', '#8f4f62')],
+    icons: ['strawberry'], bg: 'berry',
   },
 ];
+
+/* v1.5.0 2단계 — 키캡 상판에 그리는 그림 레전드. 글자 대신 실제 모양을 그린다.
+   ctx는 키 상판 스프라이트(폭 w·높이 h), c는 키 색 팔레트. */
+const ICONS = {
+  tomato(ctx, w, h, c) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2 + m * 0.03, r = m * 0.25;
+    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.38, r * 0.1, cx, cy, r * 1.05);
+    g.addColorStop(0, '#ff9a86');
+    g.addColorStop(0.62, '#ef5b47');
+    g.addColorStop(1, '#c93a2c');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r, r * 0.94, 0, 0, TAU);
+    ctx.fill();
+    // 꼭지 잎
+    ctx.fillStyle = '#5f9a48';
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + (i - 2) * 0.52;
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.cos(a) * r * 0.42, cy - r * 0.78 + Math.sin(a) * r * 0.22, r * 0.28, r * 0.12, a, 0, TAU);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = Math.max(1.2, m * 0.02);
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.28, cy - r * 0.28, r * 0.30, Math.PI * 1.05, Math.PI * 1.42);
+    ctx.stroke();
+  },
+  leaf(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2, r = m * 0.30;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.5);
+    ctx.fillStyle = '#7fbb5e';
+    ctx.beginPath();
+    ctx.moveTo(-r, 0);
+    ctx.quadraticCurveTo(0, -r * 0.9, r, 0);
+    ctx.quadraticCurveTo(0, r * 0.9, -r, 0);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = Math.max(1, m * 0.018);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.8, 0);
+    ctx.lineTo(r * 0.8, 0);
+    ctx.stroke();
+    ctx.restore();
+  },
+  kingcap(ctx, w, h, c) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2;
+    const kw = m * 0.56, kh = m * 0.40, r = m * 0.08;
+    // 왕관 표식
+    ctx.fillStyle = 'rgba(255,214,120,0.95)';
+    ctx.beginPath();
+    ctx.moveTo(cx - kw * 0.30, cy - kh * 0.52);
+    ctx.lineTo(cx - kw * 0.20, cy - kh * 0.78);
+    ctx.lineTo(cx - kw * 0.02, cy - kh * 0.58);
+    ctx.lineTo(cx + kw * 0.16, cy - kh * 0.80);
+    ctx.lineTo(cx + kw * 0.30, cy - kh * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    // 큰 키캡 그림자와 상판
+    ctx.fillStyle = 'rgba(120,90,140,0.18)';
+    roundRect(ctx, cx - kw * 0.5, cy - kh * 0.24 + m * 0.05, kw, kh, r);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    roundRect(ctx, cx - kw * 0.5, cy - kh * 0.34, kw, kh, r);
+    ctx.fill();
+    ctx.strokeStyle = rgba(c.ink, 0.55);
+    ctx.lineWidth = Math.max(1.2, m * 0.018);
+    roundRect(ctx, cx - kw * 0.5, cy - kh * 0.34, kw, kh, r);
+    ctx.stroke();
+    ctx.fillStyle = rgba(c.ink, 0.75);
+    ctx.font = `900 ${m * 0.17}px system-ui,sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('K', cx, cy - kh * 0.34 + kh * 0.53);
+  },
+  ice(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2, r = m * 0.27;
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI / 2 + (i / 6) * TAU;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.45, 'rgba(206,240,255,0.72)');
+    g.addColorStop(1, 'rgba(140,196,228,0.80)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = Math.max(1.2, m * 0.02);
+    ctx.stroke();
+    // 반투명 얼음 속 결
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = Math.max(0.8, m * 0.012);
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.5, cy - r * 0.2);
+    ctx.lineTo(cx + r * 0.2, cy - r * 0.6);
+    ctx.moveTo(cx - r * 0.3, cy + r * 0.45);
+    ctx.lineTo(cx + r * 0.5, cy + r * 0.05);
+    ctx.stroke();
+    // 반짝임
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.32, cy - r * 0.30, r * 0.20, r * 0.09, -0.6, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  },
+  mandu(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2 + m * 0.06, r = m * 0.30;
+    ctx.save();
+    // 만두 몸통 — 반원
+    const g = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
+    g.addColorStop(0, '#fffdf6');
+    g.addColorStop(0.7, '#f7ecd4');
+    g.addColorStop(1, '#e6d4b0');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150,120,80,0.45)';
+    ctx.lineWidth = Math.max(1, m * 0.016);
+    ctx.stroke();
+    // 주름 — 위쪽 가장자리의 잔 물결
+    ctx.strokeStyle = 'rgba(170,140,98,0.6)';
+    for (let i = 1; i <= 4; i++) {
+      const a = Math.PI * (i / 5);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r * 0.98, cy + Math.sin(a) * r * 0.30);
+      ctx.quadraticCurveTo(cx + Math.cos(a) * r * 0.72, cy - r * 0.28, cx + Math.cos(a) * r * 0.40, cy - r * 0.58);
+      ctx.stroke();
+    }
+    ctx.restore();
+  },
+  clover(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2 - m * 0.02, r = m * 0.26;
+    ctx.fillStyle = '#6db451';
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.cos(a) * r * 0.46, cy + Math.sin(a) * r * 0.46, r * 0.44, r * 0.32, a, 0, TAU);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#4f8a3a';
+    ctx.lineWidth = Math.max(1.4, m * 0.022);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + r * 0.16);
+    ctx.quadraticCurveTo(cx + r * 0.28, cy + r * 0.52, cx + r * 0.16, cy + r * 0.82);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.34, cy - r * 0.34, r * 0.16, r * 0.08, -0.6, 0, TAU);
+    ctx.fill();
+  },
+  eggfry(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2, r = m * 0.34;
+    // 흰자 — 일그러진 둥근 사각
+    ctx.fillStyle = '#fffdf8';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r * 1.06, r * 0.86, 0.12, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#fffefb';
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + 0.3;
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.cos(a) * r * 0.82, cy + Math.sin(a) * r * 0.66, r * 0.30, r * 0.24, a, 0, TAU);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(190,170,130,0.35)';
+    ctx.lineWidth = Math.max(1, m * 0.014);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r * 1.06, r * 0.86, 0.12, 0, TAU);
+    ctx.stroke();
+    // 노른자
+    const g = ctx.createRadialGradient(cx - r * 0.12, cy - r * 0.16, r * 0.06, cx + r * 0.06, cy + r * 0.04, r * 0.46);
+    g.addColorStop(0, '#ffe9a0');
+    g.addColorStop(0.6, '#ffc93f');
+    g.addColorStop(1, '#ef9f20');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.44, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.16, cy - r * 0.18, r * 0.14, r * 0.08, -0.6, 0, TAU);
+    ctx.fill();
+  },
+  piano(ctx, w, h, c) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2;
+    const kw = m * 0.62, kh = m * 0.34;
+    ctx.fillStyle = '#4a4250';
+    roundRect(ctx, cx - kw / 2, cy - kh / 2 - m * 0.02, kw, kh + m * 0.04, m * 0.03);
+    ctx.fill();
+    const n = 7;
+    const ww = kw / n;
+    ctx.fillStyle = '#fffdf8';
+    for (let i = 0; i < n; i++) {
+      roundRect(ctx, cx - kw / 2 + i * ww + 0.8, cy - kh / 2, ww - 1.6, kh, m * 0.012);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#2f2833';
+    for (let i = 0; i < n - 1; i++) {
+      if (i % 7 === 2 || i % 7 === 6) continue;
+      ctx.fillRect(cx - kw / 2 + (i + 0.68) * ww, cy - kh / 2, ww * 0.30, kh * 0.58);
+    }
+    ctx.strokeStyle = rgba(c.ink, 0.35);
+    ctx.lineWidth = 1;
+    roundRect(ctx, cx - kw / 2, cy - kh / 2 - m * 0.02, kw, kh + m * 0.04, m * 0.03);
+    ctx.stroke();
+  },
+  pudding(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2 + m * 0.06, r = m * 0.28;
+    // 푸딩 몸통
+    const g = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
+    g.addColorStop(0, '#fff3bf');
+    g.addColorStop(1, '#e8b44a');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.86, cy + r * 0.55);
+    ctx.quadraticCurveTo(cx - r * 0.76, cy - r * 0.66, cx, cy - r * 0.70);
+    ctx.quadraticCurveTo(cx + r * 0.76, cy - r * 0.66, cx + r * 0.86, cy + r * 0.55);
+    ctx.quadraticCurveTo(cx, cy + r * 0.86, cx - r * 0.86, cy + r * 0.55);
+    ctx.fill();
+    // 캐러멜
+    ctx.fillStyle = '#b06a2e';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - r * 0.62, r * 0.50, r * 0.20, 0, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.20, cy - r * 0.52);
+    ctx.quadraticCurveTo(cx - r * 0.10, cy - r * 0.10, cx - r * 0.24, cy + r * 0.10);
+    ctx.quadraticCurveTo(cx - r * 0.02, cy - r * 0.10, cx - r * 0.02, cy - r * 0.52);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.beginPath();
+    ctx.ellipse(cx + r * 0.30, cy - r * 0.12, r * 0.10, r * 0.18, 0.3, 0, TAU);
+    ctx.fill();
+  },
+  cloudbread(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2, r = m * 0.28;
+    ctx.fillStyle = '#fdfeff';
+    for (const [ox, oy, k] of [[-0.60, 0.14, 0.46], [-0.20, -0.20, 0.62], [0.26, -0.10, 0.54], [0.62, 0.16, 0.40], [0.00, 0.24, 0.62]]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + ox * r, cy + oy * r, r * k, r * k * 0.86, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(170,196,224,0.55)';
+    ctx.lineWidth = Math.max(1, m * 0.014);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + r * 0.28, r * 0.92, r * 0.50, 0, 0, TAU);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.30, cy - r * 0.30, r * 0.20, r * 0.10, -0.4, 0, TAU);
+    ctx.fill();
+  },
+  tteokku(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2, r = m * 0.26;
+    const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r * 1.1);
+    g.addColorStop(0, '#fffdf6');
+    g.addColorStop(0.7, '#f4e8d2');
+    g.addColorStop(1, '#dcc9a8');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r, r * 0.92, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = Math.max(1, m * 0.014);
+    ctx.stroke();
+    // 초코 속
+    const cg = ctx.createRadialGradient(cx - r * 0.1, cy - r * 0.12, r * 0.05, cx, cy, r * 0.42);
+    cg.addColorStop(0, '#7a4f34');
+    cg.addColorStop(1, '#3f2718');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.40, 0, TAU);
+    ctx.fill();
+    // 쫀득한 늘어남 한 줄
+    ctx.strokeStyle = 'rgba(90,58,40,0.65)';
+    ctx.lineWidth = Math.max(1.4, m * 0.018);
+    ctx.beginPath();
+    ctx.moveTo(cx + r * 0.30, cy + r * 0.34);
+    ctx.quadraticCurveTo(cx + r * 0.55, cy + r * 0.62, cx + r * 0.40, cy + r * 0.86);
+    ctx.stroke();
+  },
+  squirrel(ctx, w, h, c) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2, r = m * 0.24;
+    // 꼬리
+    ctx.strokeStyle = '#c9823f';
+    ctx.lineWidth = Math.max(4, m * 0.10);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx + r * 0.9, cy + r * 0.1, r * 0.62, -1.1, 1.5);
+    ctx.stroke();
+    // 머리 + 귀
+    ctx.fillStyle = '#d79a5c';
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.10, cy, r * 0.86, 0, TAU);
+    ctx.fill();
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(cx - r * 0.10 + s * r * 0.52, cy - r * 0.66, r * 0.26, r * 0.34, s * 0.3, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fff6e8';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.10, cy + r * 0.20, r * 0.36, r * 0.30, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#3a2a1c';
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(cx - r * 0.10 + s * r * 0.30, cy - r * 0.10, r * 0.10, 0, TAU);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.10, cy + r * 0.24, r * 0.09, r * 0.07, 0, 0, TAU);
+    ctx.fill();
+  },
+  halfmoon(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2, r = m * 0.28;
+    ctx.save();
+    ctx.fillStyle = '#ffe9b0';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, TAU);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.52, cy - r * 0.12, r * 0.92, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = 'rgba(255,252,232,0.95)';
+    ctx.beginPath();
+    ctx.arc(cx + r * 0.82, cy - r * 0.72, r * 0.14, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx + r * 0.34, cy + r * 0.86, r * 0.09, 0, TAU);
+    ctx.fill();
+  },
+  strawberry(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2 + m * 0.04, r = m * 0.27;
+    const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.34, r * 0.1, cx, cy, r * 1.05);
+    g.addColorStop(0, '#ff9aae');
+    g.addColorStop(0.6, '#f2607e');
+    g.addColorStop(1, '#c93a5c');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + r * 0.92);
+    ctx.quadraticCurveTo(cx - r * 1.06, cy + r * 0.10, cx - r * 0.62, cy - r * 0.56);
+    ctx.quadraticCurveTo(cx, cy - r * 0.86, cx + r * 0.62, cy - r * 0.56);
+    ctx.quadraticCurveTo(cx + r * 1.06, cy + r * 0.10, cx, cy + r * 0.92);
+    ctx.fill();
+    // 씨
+    ctx.fillStyle = '#ffe9b8';
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      const x = cx + Math.cos(a) * r * 0.52;
+      const y = cy + Math.sin(a) * r * 0.46 + r * 0.10;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * 0.045, r * 0.028, a, 0, TAU);
+      ctx.fill();
+    }
+    // 꼭지
+    ctx.fillStyle = '#6db451';
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + (i - 2) * 0.5;
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.cos(a) * r * 0.34, cy - r * 0.66 + Math.sin(a) * r * 0.12, r * 0.22, r * 0.10, a, 0, TAU);
+      ctx.fill();
+    }
+  },
+  paw(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2 + m * 0.04, r = m * 0.26;
+    ctx.fillStyle = 'rgba(244,140,164,0.92)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + r * 0.34, r * 0.62, r * 0.52, 0, 0, TAU);
+    ctx.fill();
+    for (const [ox, oy, k] of [[-0.62, -0.26, 0.26], [-0.22, -0.54, 0.24], [0.22, -0.54, 0.24], [0.62, -0.26, 0.26]]) {
+      ctx.beginPath();
+      ctx.ellipse(cx + ox * r, cy + oy * r, r * k, r * k * 0.88, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.14, cy + r * 0.20, r * 0.22, r * 0.12, -0.3, 0, TAU);
+    ctx.fill();
+  },
+  melon(ctx, w, h) {
+    const m = Math.min(w, h), cx = w / 2, cy = h / 2 + m * 0.06, r = m * 0.30;
+    // 부채꼴 수박 조각
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.35);
+    ctx.fillStyle = '#8ecb74';
+    ctx.beginPath();
+    ctx.moveTo(-r, r * 0.52);
+    ctx.quadraticCurveTo(0, -r * 0.86, r, r * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fff0f4';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.86, r * 0.40);
+    ctx.quadraticCurveTo(0, -r * 0.68, r * 0.86, r * 0.40);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f2607e';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.74, r * 0.30);
+    ctx.quadraticCurveTo(0, -r * 0.54, r * 0.74, r * 0.30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#3f2a34';
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * r * 0.30;
+      ctx.beginPath();
+      ctx.ellipse(x, r * 0.04, r * 0.055, r * 0.032, 0.3, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  },
+};
+
+export const KEYCAP_ICONS = Object.keys(ICONS);
 
 export class Keycap {
   constructor({ audio = null, haptic = null, onAction = null, switchType = 'blue', theme = 0, layout = DEFAULT_LAYOUT } = {}) {
@@ -146,6 +659,31 @@ export class Keycap {
     this.builds = 0;
     this.lastBuildMs = 0;
     this.drawMs = 0;
+
+    /* v1.5.0 — 커스텀 사진 무늬 (키캡 상판) */
+    this.texture = null;
+    this.textureVersion = 0;
+    this.textureName = '';
+  }
+
+  /** 사진 텍스처 (null이면 기본 키캡 색). 버전이 바뀌면 캡 스프라이트를 다시 굽는다 */
+  setPhotoTexture(canvas, version = 0, name = '') {
+    const changed = this.texture !== (canvas || null) || this.textureVersion !== version;
+    this.texture = canvas || null;
+    this.textureVersion = version;
+    this.textureName = name || '';
+    if (changed) { this._artKey = ''; this.capLayers = null; this.capIndex = null; }
+    return !!this.texture;
+  }
+
+  textureInfo() {
+    return {
+      active: !!this.texture,
+      version: this.textureVersion,
+      name: this.textureName,
+      built: !!(this.capLayers && this.capLayers.length),
+      key: this._artKey,
+    };
   }
 
   setSwitch(id) {
@@ -188,6 +726,10 @@ export class Keycap {
       : KEYCAP_THEMES.findIndex((t) => t.id === v);
     this.theme = idx < 0 ? 0 : idx;
     this._paintThemeColors();
+    /* v1.5.0 2단계 — 디자인마다 레전드(그림 아이콘/글자)가 달라진다 */
+    for (const k of this.keys) {
+      k.glyph = this._legendFor(this.keyLayout === '60' && k.combo != null ? k.combo : k.i, k.i);
+    }
     this.capLayers = null;    // 디자인마다 키캡 스프라이트를 새로 굽는다
     this.capIndex = null;
     this._artKey = '';   // 색이 바뀌면 정적 아트를 다시 굽는다
@@ -196,6 +738,13 @@ export class Keycap {
   _palette(i) {
     const colors = (this.themeInfo && this.themeInfo.colors) || KEY_COLORS;
     return colors[i % colors.length];
+  }
+
+  /* v1.5.0 2단계 — 디자인에 icons가 있으면 글자 대신 그 그림을 레전드로 쓴다 */
+  _legendFor(slot, i) {
+    const icons = this.themeInfo && this.themeInfo.icons;
+    if (icons && icons.length) return icons[slot % icons.length];
+    return this.keyLayout === '60' ? GLYPHS[slot % GLYPHS.length] : GLYPHS[i % 6];
   }
 
   _paintThemeColors() {
@@ -230,8 +779,9 @@ export class Keycap {
       }
       this._kw = kw;
     } else {
-      padX = Math.max(18, w * 0.07);
-      padY = Math.max(14, h * 0.045);
+      /* v1.5.0 2단계 — 바깥 여백을 조금 넓혀 디자인별 배경이 판 둘레로 보이게 한다 */
+      padX = Math.max(22, w * 0.090);
+      padY = Math.max(16, h * 0.050);
       gap = Math.min(w * 0.042, 15);
       this._kw = (w - padX * 2 - gap * (cols - 1)) / cols;
     }
@@ -257,8 +807,8 @@ export class Keycap {
     this.kw = kwFinal;
     this.kh = kh;
     this.maxDepth = this.keyLayout === '60'
-      ? Math.max(7, kh * 0.16)
-      : Math.max(9, kh * 0.165);
+      ? Math.max(7, kh * 0.168)
+      : Math.max(9, kh * 0.172);
     this.rad = Math.min(kwFinal, kh) * (this.keyLayout === '60' ? 0.20 : 0.17);
     this.pad = 10;
     this.plate = { x: ox - m, y: oy - m, w: totalW + m * 2, h: totalH + m * 2 + this.maxDepth * 0.9 };
@@ -281,7 +831,8 @@ export class Keycap {
           held: false,
           downPlayed: false,
           color: this._palette(this.keyLayout === '60' ? combo : i),
-          glyph: this.keyLayout === '60' ? GLYPHS[combo] : GLYPHS[i % 6],
+          glyph: this._legendFor(this.keyLayout === '60' ? combo : i, i),
+          combo,
           glow: 0,
         });
       }
@@ -517,7 +1068,7 @@ export class Keycap {
     const k0 = this.keys[0];
     // 스위치를 캐시 키에 포함 — 스위치를 바꾸면 판 액센트가 다시 그려진다
     /* 키 순서: 시안 | 스위치 | 배열 | 디자인 | 캔버스 | 키 크기 — 배열이 다르면 캐시를 따로 굽는다 */
-    const key = `${ART.variant}|${this.switchType}|${this.keyLayout}|${this.themeInfo.id}|${Math.round(this.w)}x${Math.round(this.h)}|${Math.round(k0.w)}x${Math.round(k0.h)}`;
+    const key = `${ART.variant}|${this.switchType}|${this.keyLayout}|${this.themeInfo.id}|${Math.round(this.w)}x${Math.round(this.h)}|${Math.round(k0.w)}x${Math.round(k0.h)}|tex:${this.texture ? this.textureVersion : 'none'}`;
     if (key === this._artKey && this.capLayers) return;
     this._artKey = key;
     const accent = (this.switchInfo && this.switchInfo.color) || '#c4b3f5';
@@ -539,8 +1090,7 @@ export class Keycap {
     const colors = (this.themeInfo && this.themeInfo.colors) || KEY_COLORS;
     for (const k of this.keys) {
       const ci = colors.indexOf(k.color) >= 0 ? colors.indexOf(k.color) : (k.i % colors.length);
-      const gi = GLYPHS.indexOf(k.glyph);
-      const ck = `${ci}:${gi}`;
+      const ck = `${ci}:${String(k.glyph)}`;
       let idx = this.capIndex.get(ck);
       if (idx === undefined) {
         idx = this.capLayers.length;
@@ -568,8 +1118,8 @@ export class Keycap {
 
   _paintPlate(ctx, w, h, P, accent = '#c4b3f5') {
     const pg = ctx.createLinearGradient(0, 0, 0, h);
-    pg.addColorStop(0, 'rgba(255,255,255,0.72)');
-    pg.addColorStop(1, 'rgba(236,229,250,0.72)');
+    pg.addColorStop(0, 'rgba(255,255,255,0.58)');
+    pg.addColorStop(1, 'rgba(236,229,250,0.54)');
     ctx.fillStyle = pg;
     roundRect(ctx, 0, 0, w, h, 26);
     ctx.fill();
@@ -663,6 +1213,19 @@ export class Keycap {
     roundRect(ctx, 0, 0, w, h, rad);
     ctx.clip();
 
+    /* v1.5.0 — 커스텀 사진 무늬: 상판에 사진을 인쇄하듯 얹는다 */
+    if (this.texture) {
+      ctx.save();
+      ctx.globalAlpha = 0.68;
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.drawImage(this.texture, 0, 0, w, h);
+      ctx.restore();
+      ctx.save();
+      ctx.globalAlpha = 0.22;
+      ctx.drawImage(this.texture, 0, 0, w, h);
+      ctx.restore();
+    }
+
     // 상면의 부드러운 반사 — 위에서 번지는 넓은 빛
     const refl = ctx.createLinearGradient(0, 0, w * 0.30, h * 0.95);
     refl.addColorStop(0, `rgba(255,255,255,${0.36 * P.topRefl})`);
@@ -733,7 +1296,13 @@ export class Keycap {
     roundRect(ctx, 0.8, 0.8, w - 1.6, h - 1.6, rad - 0.6);
     ctx.stroke();
 
-    // 레전드
+    // 레전드 — 그림 아이콘이면 실제 모양을, 아니면 글자를 그린다
+    if (ICONS[glyph]) {
+      ctx.save();
+      ICONS[glyph](ctx, w, h, c);
+      ctx.restore();
+      return;
+    }
     const fs = Math.min(w, h) * 0.38;
     ctx.save();
     ctx.font = `800 ${fs}px -apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif`;
@@ -786,6 +1355,9 @@ export class Keycap {
       maxPress: +Math.max(...this.keys.map((k) => k.press)).toFixed(3),
       presses: this.pressCount,
       travel: prof.travel,
+      sense: (this.switchInfo && this.switchInfo.sense) || '',
+      feel: (this.switchInfo && this.switchInfo.feel) || '',
+      bump: prof.bump ? { ...prof.bump } : null,
       maxDz: +(this.maxDepth * prof.travel).toFixed(2),
       accent: (this.switchInfo && this.switchInfo.color) || '#c4b3f5',
       previews: this.previews,

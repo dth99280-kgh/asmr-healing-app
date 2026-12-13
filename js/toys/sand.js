@@ -1,7 +1,7 @@
 /* sand.js — 모래 자르기: 키네틱 샌드 높이맵 · 파낸 골과 흘러내리는 입자 */
 
 import {
-  roundRect, softShadow, rgba, shade, clamp, rand, lerp,
+  roundRect, softShadow, rgba, shade, clamp, rand, lerp, patternField,
   createLayer, resizeLayer, grainTile, grainOver, ART,
 } from '../draw.js';
 import { emit } from './act.js';
@@ -42,6 +42,31 @@ export const SAND_THEMES = [
     id: 'goldsand', name: '금및 사구', swatch: 'linear-gradient(150deg,#fff8e6,#d9a95c)',
     s1: '#fff8e6', s2: '#f8e3b4', s3: '#eec985', s4: '#d9a95c', deep: '#a97f39',
     tray1: '#fffdf4', tray2: '#f9eed6', rim: '#ecd9b4', gloss: 1.2,
+  },
+  /* v1.5.0 2단계 — 모래 새 디자인 4종 (pat = 모래 입자 사이의 결) */
+  {
+    id: 'night', name: '별밤 모래', swatch: 'linear-gradient(150deg,#eeebff,#8f87c4)',
+    s1: '#f2efff', s2: '#ddd8f5', s3: '#c9c2e8', s4: '#a99fd6', deep: '#6f679c',
+    tray1: '#f8f6ff', tray2: '#ece8fb', rim: '#d9d2f0', gloss: 1.3,
+    pat: 'stars', patC: '#ffffff', bg: 'night',
+  },
+  {
+    id: 'wave', name: '물결 모래', swatch: 'linear-gradient(150deg,#f2fcff,#8fd0e8)',
+    s1: '#f4fdff', s2: '#d8f2fb', s3: '#bfe6f2', s4: '#9fd2e0', deep: '#6f9dae',
+    tray1: '#f8feff', tray2: '#e8f8fc', rim: '#cfe8f0', gloss: 1.25,
+    pat: 'waves', patC: '#ffffff', bg: 'water',
+  },
+  {
+    id: 'apricot', name: '살구 모래', swatch: 'linear-gradient(150deg,#fff8f0,#f7bf93)',
+    s1: '#fffaf2', s2: '#ffe9d2', s3: '#f7cfae', s4: '#e8b088', deep: '#b8835e',
+    tray1: '#fffdf8', tray2: '#fff0e2', rim: '#efd8c4', gloss: 1.1,
+    pat: 'dots', patC: '#ffffff', bg: 'butter',
+  },
+  {
+    id: 'choco', name: '초코 모래', swatch: 'linear-gradient(150deg,#f6e8da,#8a5a3c)',
+    s1: '#f8ece0', s2: '#e6cdb6', s3: '#c9a281', s4: '#a87b56', deep: '#6b452b',
+    tray1: '#fdf8f2', tray2: '#f2e6da', rim: '#e0cbb8', gloss: 0.95,
+    pat: 'flecks', patC: '#6b4526', bg: 'choco',
   },
 ];
 
@@ -795,6 +820,12 @@ export class Sand {
     }
 
     // 깊은 곳의 음영 — 아래로 갈수록 살짝 가라앉는다
+    if (T.pat) {
+      patternField(ctx, w, h, {
+        kind: T.pat, color: T.patC || '#ffffff', seed: 1900 + this.theme * 7,
+        alpha: 0.20, density: 0.9, size: 1.3,
+      });
+    }
     const deep = ctx.createLinearGradient(0, h * 0.55, 0, h);
     deep.addColorStop(0, rgba(T.deep, 0));
     deep.addColorStop(1, rgba(T.deep, 0.12 * P.form));

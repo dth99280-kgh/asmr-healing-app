@@ -57,7 +57,8 @@ function defaults() {
     keycapSwitch: 'blue',
     keycapLayout: '2x3',
     lastToy: null,             // v1.4.0 — 마지막으로 만진 토이 (홈 '이어서' 진입)
-    best: { jump: 0 },         // v1.3.8 — 미니게임 최고 기록
+    best: { jump: 0, fidget: 0, iceRolls: 0 },   // v1.3.8 점프 · v1.5.0 3단계 도파민존
+    iceTrays: 0,                // v1.5.0 3단계 — 다 긁어서 비운 철판 수
     jumpPlays: 0,              // v1.3.8 — 미니게임 플레이 횟수
     createdAt: Date.now(),
   };
@@ -96,16 +97,26 @@ function merge(base, saved) {
     : [];
   out.theme = { ...base.theme, ...(saved.theme && typeof saved.theme === 'object' ? saved.theme : {}) };
   for (const k of Object.keys(out.theme)) out.theme[k] = migrateThemeValue(k, out.theme[k]);
-  out.keycapSwitch = ['blue', 'red', 'brown', 'topre'].includes(saved.keycapSwitch) ? saved.keycapSwitch : 'blue';
+  out.keycapSwitch = ['blue', 'red', 'brown', 'topre', 'tactile', 'pebble'].includes(saved.keycapSwitch)
+    ? saved.keycapSwitch : 'blue';
   out.keycapLayout = ['2x2', '2x3', '60'].includes(saved.keycapLayout) ? saved.keycapLayout : '2x3';
   out.lastToy = TOY_IDS.includes(saved.lastToy) ? saved.lastToy : null;
-  out.best = { jump: Math.max(0, Math.min(1e7, Number(saved.best && saved.best.jump) || 0)) };
+  const num = (v) => Math.max(0, Math.min(1e7, Math.round(Number(v) || 0)));
+  out.best = {
+    jump: num(saved.best && saved.best.jump),
+    fidget: num(saved.best && saved.best.fidget),
+    iceRolls: num(saved.best && saved.best.iceRolls),
+  };
+  out.iceTrays = num(saved.iceTrays);
   out.jumpPlays = Math.max(0, Math.min(1e7, Number(saved.jumpPlays) || 0));
   out.createdAt = Number(saved.createdAt) || base.createdAt;
   return out;
 }
 
 function clamp01(n) { return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0.75; }
+
+/** 0 이상 정수로 다듬는다 (기록 계열) */
+function numOf(v) { return Math.max(0, Math.min(1e7, Math.round(Number(v) || 0))); }
 
 function read() {
   try {
@@ -240,6 +251,39 @@ export const store = {
   addJumpPlay() {
     this.state.jumpPlays = (Number(this.state.jumpPlays) || 0) + 1;
     this.save('jump');
+  },
+
+  /* v1.5.0 3단계 — 도파민존 기록 */
+  getBestFidget() { return numOf(this.state.best && this.state.best.fidget); },
+
+  /** 피젯보드 한 판 최다 만짐 */
+  setBestFidget(n) {
+    const v = Math.max(0, Math.round(Number(n) || 0));
+    if (!this.state.best) this.state.best = { jump: 0, fidget: 0, iceRolls: 0 };
+    if (v <= this.getBestFidget()) return false;
+    this.state.best.fidget = v;
+    this.save('fidget');
+    return true;
+  },
+
+  getBestIceRolls() { return numOf(this.state.best && this.state.best.iceRolls); },
+
+  /** 철판 아이스크림 한 판 최다 롤 */
+  setBestIceRolls(n) {
+    const v = Math.max(0, Math.round(Number(n) || 0));
+    if (!this.state.best) this.state.best = { jump: 0, fidget: 0, iceRolls: 0 };
+    if (v <= this.getBestIceRolls()) return false;
+    this.state.best.iceRolls = v;
+    this.save('ice');
+    return true;
+  },
+
+  getIceTrays() { return numOf(this.state.iceTrays); },
+
+  addIceTray(n = 1) {
+    this.state.iceTrays = numOf(this.state.iceTrays) + Math.max(1, Math.round(n));
+    this.save('ice');
+    return this.state.iceTrays;
   },
 
   reset() {

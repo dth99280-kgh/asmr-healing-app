@@ -1,7 +1,7 @@
 /* soap.js — 비누 자르기: 칼날이 지나가며 얇은 조각이 밀려 나오고 부스러기가 쌓인다 */
 
 import {
-  roundRect, softShadow, rgba, shade, clamp, rand,
+  roundRect, softShadow, rgba, shade, clamp, rand, patternField,
   createLayer, resizeLayer, grainTile, grainOver, ART,
 } from '../draw.js';
 import { emit } from './act.js';
@@ -42,6 +42,31 @@ export const SOAP_THEMES = [
     id: 'goldmocha', name: '황금 모카', swatch: 'linear-gradient(150deg,#fffbf2,#ddbd90)',
     top1: '#fffcf5', top2: '#f4e2c4', top3: '#ddbd90', wall: '#cda97a', deep: '#a8845a',
     curl: '#fff9ef', crumb: '#ecd9bb', ink: '#94744c', label: '#f7ecd8', gloss: 0.95,
+  },
+  /* v1.5.0 2단계 — 비누 새 디자인 4종 (pat = 비누 표면 무늬) */
+  {
+    id: 'yuzu', name: '유자 비누', swatch: 'linear-gradient(150deg,#fffdf0,#f7d357)',
+    top1: '#fffef6', top2: '#fff3bd', top3: '#f7d96e', wall: '#e6c34f', deep: '#c9962a',
+    curl: '#fffdf2', crumb: '#ffefb0', ink: '#a8822a', label: '#fff8dc', gloss: 1.2,
+    pat: 'flecks', patC: '#e0a93e', bg: 'yuzu',
+  },
+  {
+    id: 'lemon', name: '레몬 비누', swatch: 'linear-gradient(150deg,#fffef0,#ffe98a)',
+    top1: '#fffefa', top2: '#fff9cf', top3: '#ffe98a', wall: '#efd86a', deep: '#c9b23c',
+    curl: '#fffdf6', crumb: '#fff3bd', ink: '#a39a3a', label: '#fffce0', gloss: 1.3,
+    pat: 'dots', patC: '#ffffff', bg: 'sparkle',
+  },
+  {
+    id: 'rose', name: '장미 비누', swatch: 'linear-gradient(150deg,#fff3f6,#f2a9bc)',
+    top1: '#fffafb', top2: '#ffe4ea', top3: '#f2bccb', wall: '#e0a3b4', deep: '#b87a90',
+    curl: '#fff8fa', crumb: '#ffd9e2', ink: '#a36076', label: '#ffeef2', gloss: 1.15,
+    pat: 'hearts', patC: '#e88aa0', bg: 'berry',
+  },
+  {
+    id: 'jasmine', name: '자스민 비누', swatch: 'linear-gradient(150deg,#fdfff9,#d7e8c9)',
+    top1: '#ffffff', top2: '#f4fbea', top3: '#dceccb', wall: '#c9dcb8', deep: '#93a982',
+    curl: '#fdfef8', crumb: '#e6f2d8', ink: '#7a8f6a', label: '#f4fae9', gloss: 1.1,
+    pat: 'leaf', patC: '#a8c9a0', bg: 'sparkle',
   },
 ];
 
@@ -518,6 +543,12 @@ export class Soap {
     ctx.fillRect(0, 0, W, bh);
 
     // 좌상단 키 라이트 — 덩어리의 둥근 윗면
+    if (T.pat) {
+      patternField(ctx, W, bh, {
+        kind: T.pat, color: T.patC || '#ffffff', seed: 1500 + this.theme * 11,
+        alpha: 0.20, density: 0.75,
+      });
+    }
     const kl = ctx.createRadialGradient(W * 0.26, bh * 0.18, 2, W * 0.26, bh * 0.18, W * 0.55);
     kl.addColorStop(0, 'rgba(255,255,255,0.42)');
     kl.addColorStop(0.45, 'rgba(255,255,255,0.12)');

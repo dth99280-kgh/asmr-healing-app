@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.4.1';
+const VERSION = 'v1.5.0';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -12,9 +12,11 @@ const ASSETS = [
   './js/audio.js',
   './js/draw.js',
   './js/stage.js',
+  './js/backdrop.js',
   './js/screens.js',
   './js/showcase.js',
   './js/photo.js',
+  './js/custom.js',
   './js/haptics.js',
   './js/game.js',
   './js/toys/index.js',
@@ -28,6 +30,8 @@ const ASSETS = [
   './js/toys/bubble.js',
   './js/toys/sand.js',
   './js/toys/jelly.js',
+  './js/toys/fidget.js',
+  './js/toys/icecream.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -78,7 +82,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 정적 자산: 네트워크 우선 → 오프라인이면 캐시
-  // v1.4.1 — index.html이 ?v=1.4.1 으로 요청해도 설치 때 받아둔 항목과 맞도록 ignoreSearch
+  // v1.5.0 — index.html이 ?v=1.5.0 으로 요청해도 설치 때 받아둔 항목과 맞도록 ignoreSearch
   event.respondWith((async () => {
     try {
       const res = await fetch(req);

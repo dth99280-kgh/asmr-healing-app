@@ -62,8 +62,8 @@ export const TOYS = [
     hint: '볼을 톡톡 두드려 균열을 내보세요',
   },
   {
-    id: 'keycap', name: '키캡', tag: '찰칵 도각', order: 3, ready: true,
-    desc: '스위치 4종의 타건감을 손끝으로',
+    id: 'keycap', name: '키캡', tag: '6축 타건', order: 3, ready: true,
+    desc: '스위치 6종의 타건감을 손끝으로',
     accent: 'linear-gradient(150deg,#f2ecff,#b9a6f0)',
     glow: 'rgba(190,168,245,.55)',
     hint: '키캡을 눌러 소리를 들어보세요',

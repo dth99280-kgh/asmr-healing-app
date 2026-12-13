@@ -1,16 +1,17 @@
-/* showcase.js — NEW · HOT 배지 상수 (v1.3.6)
+/* showcase.js — NEW · HOT 배지 상수 (v1.3.6 · v1.5.0 2단계 갱신)
    서버·통계 없이 앱 안에서 정하는 로컬 상수다.
-   NEW: 최근 추가한 디자인이 있는 토이 3종 / 그 디자인 3종
+   NEW: 최근 추가한 디자인이 있는 토이 3종 / 그 디자인
    HOT: 대표 인기 토이 2종 */
 
-export const NEW_TOY_IDS = ['keycap', 'sand', 'jelly'];
+export const NEW_TOY_IDS = ['wax', 'keycap', 'slime'];
 export const HOT_TOY_IDS = ['squishy', 'popit'];
 
-/* 바텀시트 그리드에서 NEW 표시를 붙이는 디자인 (토이 id → 디자인 id) */
+/* 바텀시트 그리드에서 NEW 표시를 붙이는 디자인 (토이 id → 디자인 id)
+   v1.5.0 2단계에서 늘어난 대표 디자인을 앞세운다. */
 export const NEW_DESIGNS = {
-  keycap: ['fishbread'],
-  sand: ['seolhwa'],
-  jelly: ['peach'],
+  wax: ['donut', 'tanghulu', 'egg'],
+  keycap: ['fishbread', 'tomato', 'piano'],
+  slime: ['watermelon', 'ocean'],
 };
 
 /* 토이 하나의 배지 — NEW가 있으면 NEW, 아니면 HOT, 둘 다 없으면 null */

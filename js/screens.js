@@ -99,7 +99,20 @@ export function renderHome(root) {
     <div class="quick-row stagger">${quick}</div>
 
     <div class="section game-section">
-      <div class="section-head">
+      <!-- v1.5.0 3단계 — 도파민존(놀이 모음) 허브 입구 -->
+      <button class="dopa-card" data-dopa-open="1" type="button"
+        aria-label="도파민존 열기 — 말랑이 점프, 피젯보드, 철판 아이스크림">
+        <span class="dopa-stack" aria-hidden="true">
+          <i class="ds1"></i><i class="ds2"></i><i class="ds3"></i>
+        </span>
+        <span class="dopa-copy">
+          <span class="dopa-chip">NEW</span>
+          <span class="dopa-name">도파민존</span>
+          <span class="dopa-desc">말랑이 점프 · 피젯보드 · 아이스크림</span>
+        </span>
+        <span class="gc-go">${PLAY}</span>
+      </button>
+      <div class="section-head" style="margin-top:14px">
         <h2 class="section-title">한 판 놀기 <small>30초면 충분해요</small></h2>
       </div>
       <button class="game-card" data-game="jump" aria-label="말랑이 점프 한 판 놀기">
@@ -160,6 +173,29 @@ export function renderSelect(root) {
   const s = store.state;
   const toys = [...TOYS].sort((a, b) => a.order - b.order);
   root.innerHTML = `
+    <!-- v1.5.0 1단계 — 나만의 커스텀 만들기 진입 -->
+    <button class="custom-banner" data-custom-open type="button" aria-haspopup="dialog"
+      aria-label="나만의 커스텀 만들기 — 색 6종, 소리 3종, 내 사진으로">
+      <span class="cb-badge" aria-hidden="true">NEW</span>
+      <span class="cb-dots" aria-hidden="true">
+        <i style="background:#ffb6c9"></i><i style="background:#ffd77a"></i><i style="background:#a8cdf0"></i><i style="background:#c3b0f0"></i>
+      </span>
+      <span class="cb-text">
+        <b>나만의 커스텀</b>
+        <small>색 6종 · 소리 3종 · 내 사진으로</small>
+      </span>
+      <span class="cb-go" aria-hidden="true">${ARROW}</span>
+    </button>
+    <button class="dopa-banner" data-dopa-open="1" type="button"
+      aria-label="도파민존 — 놀이 3종 (말랑이 점프, 피젯보드, 철판 아이스크림)">
+      <span class="db-badge" aria-hidden="true">NEW</span>
+      <span class="db-icons" aria-hidden="true"><i class="db1"></i><i class="db2"></i><i class="db3"></i></span>
+      <span class="db-text">
+        <b>도파민존</b>
+        <small>놀이 3종 · 말랑이 점프 · 피젯보드 · 아이스크림</small>
+      </span>
+      <span class="cb-go" aria-hidden="true">${ARROW}</span>
+    </button>
     <div class="toy-grid stagger">
       ${toys.map((t) => {
         const st = s.stats[t.id];
@@ -425,7 +461,7 @@ export function renderSettings(root) {
     </div>
 
     <div class="about">
-      <b>몽글꾹 v1.4.1</b> · 9종 + 미니게임 · 무료 · 로그인 없이<br>
+      <b>몽글꾹 v1.5.0</b> · 9종 + 도파민존 3종 + 나만의 커스텀 · 무료 · 로그인 없이<br>
       기록과 고른 사진은 이 기기에만 저장되고, 오프라인에서도 동작해요.<br>
       <span style="opacity:.9">소리를 들으며 천천히 숨을 골라보세요.</span>
     </div>

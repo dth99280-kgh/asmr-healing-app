@@ -3,12 +3,21 @@
 import { store } from './store.js';
 import { audio, SOUND_THEMES, TOY_TRIM } from './audio.js';
 import { ART } from './draw.js';
-import { drawStage, stageInfo } from './stage.js';
+import { drawStage, stageInfo, resetStage, sampleStage } from './stage.js';
+import { backdropFor, BACKDROP_IDS, backdropInfo } from './backdrop.js';
 import { TOYS, toyById, createToy, themeList, themeIndexOf } from './toys/index.js';
-import { SWITCHES, KEYCAP_LAYOUTS } from './toys/keycap.js';
+import { SWITCHES, SWITCH_PROFILES, KEYCAP_LAYOUTS } from './toys/keycap.js';
 import { isNewDesign, shortName } from './showcase.js';
 import { photoTexture } from './photo.js';
+import {
+  custom, CUSTOM_TOYS, CUSTOM_COLORS, CUSTOM_SOUNDS, MAX_PRESETS,
+  colorById, soundById, customToyById, applyCustomLook,
+  textureFor, photoFromFile, nextTextureVersion,
+  audioProxy, statsOf, sheetHTML, sheetSub, presetLabel, presetSub,
+} from './custom.js';
 import { SquishyJump } from './game.js';
+import { FidgetBoard, FIDGET_ITEMS } from './toys/fidget.js';
+import { IronPlateIceCream, ICE_PALETTES } from './toys/icecream.js';
 import { VIB, VIB_GUIDE, patternFor, makeHaptic, vibrate, normalizePattern, PULSE_MAX, PATTERN_MAX } from './haptics.js';
 import * as screens from './screens.js';
 
@@ -38,7 +47,7 @@ const ACTION_WORDS = {
   slime: { press: ['말랑'], pull: ['쭈욱'], snap: ['뚝'] },
   wax: { crack: ['아그작'], rub: ['우득'], burst: ['콰직'] },
   keycap: {
-    keydown: { blue: '짤깍', red: '서걱', brown: '도각', topre: '보글' },
+    keydown: { blue: '짤깍', red: '서걱', brown: '도각', topre: '보글', tactile: '도각', pebble: '또각' },
     keyup: ['톡'],
   },
   popit: { pop: ['톡'], newboard: ['톡톡'] },
@@ -47,11 +56,19 @@ const ACTION_WORDS = {
   sand: { dig: ['사삭'], cut: ['사르르'] },
   jelly: { press: ['탱글'], wobble: ['말랑'] },
   jump: { jump: ['폴짝'], clear: ['통과'], speed: ['빠르게'], bump: ['말랑'] },
+  /* v1.5.0 3단계 — 도파민존 */
+  fidget: {
+    flip: ['찰칵'], press: ['꾹'], popbtn: ['퐁'], tick: ['틱'], zip: ['쓱'], spin: ['드르륵'],
+  },
+  icecream: {
+    scrape: ['사각', '사각사각', '슥'], roll: ['말린 롤'], done: ['다 긁었다'], newtray: ['새 판'],
+  },
 };
 
 /* 콤보는 이산 행동에서만 +1 — 늘리기·끌기의 move 샘플로는 오르지 않는다 */
 const COMBO_ACTIONS = new Set([
   'press', 'keydown', 'pop', 'pop3', 'crack', 'slice', 'burst', 'snap', 'cut', 'newboard',
+  'flip', 'popbtn', 'tick', 'zip', 'roll',
 ]);
 
 /* 같은 행동이 연달아 올 때 글자가 너무 자주 뜨지 않도록 */
@@ -59,6 +76,8 @@ const FX_GAP = {
   pull: 170, dig: 140, rub: 150, slice: 110, sliceEnd: 160, cut: 320,
   pop: 28, pop3: 28, keydown: 35, keyup: 35, press: 40, release: 50,
   hold: 500, wobble: 180, newboard: 300, crack: 30, burst: 300, snap: 300,
+  /* v1.5.0 3단계 — 도파민존 */
+  flip: 70, tick: 55, zip: 130, popbtn: 90, spin: 420, scrape: 150, roll: 260, done: 600,
 };
 
 function wordFor(type, action, info = {}) {
@@ -404,6 +423,10 @@ let gameToy = null;
 let gameW = 0;
 let gameH = 0;
 let gameFpsBuf = [];
+/* v1.5.0 1단계 — 나만의 커스텀 */
+let customPlay = null;      // 지금 재생 중인 커스텀 조합
+let csOpen = false;         // 커스텀 시트 열림
+let csBusy = false;
 
 
 /* ── 오디오 설정 반영 ─────────────────────────────────── */
@@ -531,27 +554,37 @@ function openToy(id, { silent = false } = {}) {
   return true;
 }
 
-function mountPlay(meta) {
+function mountPlay(meta, opts = {}) {
+  const cu = opts.custom || null;
   playId = meta.id;
+  customPlay = cu ? { ...cu } : null;
   store.setLastToy(meta.id);   // v1.4.0 — 홈에서 '이어서' 진입
   const themeId = store.getTheme(meta.id);
   playToy = createToy(meta.id, {
-    audio,
+    /* 커스텀은 고른 소리(말랑/크런치/샤베트)를 내는 오디오 프록시를 넘긴다 */
+    audio: cu ? audioProxy(audio, cu.sound) : audio,
     haptic: toyHaptic(meta.id),
     theme: themeIndexOf(meta.id, themeId),
     switchType: store.state.keycapSwitch,
     layout: store.getKeycapLayout(),
     onAction: (kind, info) => reportAction(playToy, kind, info),
   });
-  if (!playToy) return;
-  audio.setToy(meta.id);
-  if (playToy.setPhotoTexture) {
+  if (!playToy) { customPlay = null; return; }
+  audio.setToy(cu ? null : meta.id);     // 커스텀 소리는 자체 레벨(트림 1.0)
+  if (cu) {
+    applyCustomLook(playToy, cu);
+    if (opts.texture && playToy.setPhotoTexture) {
+      playToy.setPhotoTexture(opts.texture, opts.texVersion || 1, '내 사진');
+    }
+  } else if (meta.id === 'squishy' && playToy.setPhotoTexture) {
     playToy.setPhotoTexture(photoTexture.canvas, photoTexture.version, photoTexture.name);
   }
   closeDesignSheet({ silent: true });
 
-  $('#play-name').textContent = meta.name;
-  $('#play-tag').textContent = meta.tag;
+  $('#play-name').textContent = cu ? `나만의 ${meta.name}` : meta.name;
+  $('#play-tag').textContent = cu
+    ? `${colorById(cu.color).name} · ${soundById(cu.sound).name} 소리`
+    : meta.tag;
   playGlow.style.setProperty('--glow', meta.glow || 'rgba(255,190,212,.5)');
   document.querySelectorAll('.play-actions .icon-btn').forEach((b) => { b.style.color = ''; });
   updateFavButton();
@@ -572,6 +605,7 @@ function mountPlay(meta) {
   playEl.querySelector('.play-top').classList.add('enter');
 
   buildControls();
+  refreshBackdrop();
   resizePlayCanvas();
   requestAnimationFrame(() => {
     resizePlayCanvas();
@@ -591,8 +625,10 @@ function mountPlay(meta) {
 function closePlay({ fromHistory = false } = {}) {
   if (!playOpen) return;
   playOpen = false;
+  customPlay = null;
   audio.setToy(null);
   closeDesignSheet({ silent: true });
+  closeCustomSheet({ silent: true });
   playEl.classList.remove('is-open');
   playEl.setAttribute('aria-hidden', 'true');
   if (playToy) { playToy.cancelAll?.(); playToy = null; }
@@ -620,10 +656,11 @@ function refreshSettings() {
   wireSettings();
 }
 
-/** 지금 사진 텍스처를 돌고 있는 말랑이들에 반영 */
+/** 지금 사진 텍스처를 돌고 있는 말랑이들에 반영
+    (설정의 "사진으로 내 말랑이"는 말랑이 전용 — 다른 토이의 커스텀 사진과 섞지 않는다) */
 function applyPhotoTexture() {
   for (const toy of [playToy, heroToy]) {
-    if (toy && toy.setPhotoTexture) {
+    if (toy && toy.type === 'squishy' && toy.setPhotoTexture) {
       toy.setPhotoTexture(photoTexture.canvas, photoTexture.version, photoTexture.name);
     }
   }
@@ -664,38 +701,105 @@ function revertPhotoTexture() {
   toast('기본 질감으로 돌아갔어요', 1600);
 }
 
-/* ══════════ v1.3.8 — 미니게임 「말랑이 점프」 ══════════ */
-function hideGameResult() {
-  const panel = document.getElementById('game-result');
-  if (!panel) return;
-  panel.classList.remove('is-on');
-  panel.setAttribute('aria-hidden', 'true');
+/* ══════════ v1.5.0 3단계 — 도파민존 (놀이 모음) ══════════
+   허브(놀이 3종 고르기) → 말랑이 점프 · 피젯보드 · 철판 아이스크림.
+   세 놀이는 같은 캔버스·같은 루프를 쓰고, 각자 update/draw/pointer* 를 갖는다. */
+
+const GAME_META = {
+  jump: {
+    name: '말랑이 점프', tag: '탭해서 폴짝 · 넘으면 점수',
+    hint: '탭하면 점프해요', unit: 'm', label: '최고',
+  },
+  fidget: {
+    name: '피젯보드', tag: '5종 소도구를 자유롭게',
+    hint: '기구를 눌러보고 돌려보세요', unit: '번', label: '한 판 최다',
+  },
+  icecream: {
+    name: '철판 아이스크림', tag: '밀어서 말린 롤로 긁어요',
+    hint: '손가락으로 밀어 긁어 보세요', unit: '롤', label: '한 판 최다',
+  },
+};
+
+let gameKind = 'jump';
+let gameFromHub = false;
+let hubOpen = false;
+
+function bestText(kind) {
+  if (kind === 'jump') {
+    const b = store.getBestJump();
+    return b > 0 ? `${b}m` : '기록 없음';
+  }
+  if (kind === 'fidget') {
+    const b = store.getBestFidget();
+    return b > 0 ? `${b}번` : '기록 없음';
+  }
+  const b = store.getBestIceRolls();
+  return b > 0 ? `${b}롤` : '기록 없음';
 }
 
 function paintGameBest(best) {
-  document.querySelectorAll('[data-best-jump]').forEach((el) => {
-    el.textContent = best > 0 ? `${best}m` : '기록 없음';
-  });
+  const b = document.getElementById('game-best');
+  if (b) b.textContent = bestText(gameKind);
   const homeBest = document.getElementById('home-jump-best');
-  if (homeBest) homeBest.textContent = best > 0 ? `최고 ${best}m` : '첫 판이에요';
+  if (homeBest) {
+    const bj = store.getBestJump();
+    homeBest.textContent = bj > 0 ? `최고 ${bj}m` : '첫 판이에요';
+  }
+  const hubBest = document.querySelectorAll('[data-hub-best]');
+  hubBest.forEach((el) => {
+    const k = el.dataset.hubBest;
+    el.textContent = k === 'jump' ? bestText('jump') : k === 'fidget' ? bestText('fidget') : bestText('icecream');
+  });
+  return b ? b.textContent : '';
 }
 
-function paintGameHud(h) {
+function paintGameHead(kind) {
+  const meta = GAME_META[kind] || GAME_META.jump;
+  const name = document.getElementById('game-name');
+  const tag = document.getElementById('game-tag');
+  if (name) name.textContent = meta.name;
+  if (tag) tag.textContent = meta.tag;
+  const label = document.getElementById('game-best-label');
+  if (label) label.textContent = meta.label;
+  const unit = document.getElementById('game-unit');
+  if (unit) unit.textContent = meta.unit;
+  const hint = document.getElementById('game-hint');
+  if (hint) hint.textContent = meta.hint;
+  const bestWrap = document.getElementById('game-best-wrap');
+  if (bestWrap) bestWrap.hidden = false;
+  const reset = document.getElementById('game-reset');
+  if (reset) reset.hidden = false;
+  const hearts = document.getElementById('game-hearts');
+  if (hearts) hearts.hidden = kind !== 'jump';
+  const combo = document.getElementById('game-combo');
+  if (combo) combo.hidden = kind !== 'jump';
+  paintGameBest();
+}
+
+function paintGameHud(h = {}) {
   const sc = document.getElementById('game-score');
-  if (sc) sc.textContent = String(h.score);
+  if (sc) sc.textContent = String(h.score == null ? 0 : h.score);
+  const unit = document.getElementById('game-unit');
+  if (unit) unit.textContent = h.unit || GAME_META[gameKind].unit;
   const cb = document.getElementById('game-combo');
   if (cb) {
-    cb.textContent = h.combo > 1 ? `${h.combo} 콤보` : '';
-    cb.classList.toggle('is-on', h.combo > 1);
+    const on = (h.combo || 0) > 1;
+    cb.textContent = on ? `${h.combo} 콤보` : '';
+    cb.classList.toggle('is-on', on);
   }
   const ht = document.getElementById('game-hearts');
-  if (ht && h.hearts !== undefined) {
-    const max = h.maxHearts || 3;
-    const key = `${h.hearts}/${max}`;
-    if (ht.dataset.state !== key) {
-      ht.dataset.state = key;
-      ht.innerHTML = Array.from({ length: max }, (_, i) =>
-        `<i class="gh-heart ${i < h.hearts ? 'is-on' : ''}"></i>`).join('');
+  if (ht) {
+    if (h.hearts == null) {
+      ht.hidden = true;
+    } else {
+      ht.hidden = false;
+      const max = h.maxHearts || 3;
+      const key = `${h.hearts}/${max}`;
+      if (ht.dataset.state !== key) {
+        ht.dataset.state = key;
+        ht.innerHTML = Array.from({ length: max }, (_, i) =>
+          `<i class="gh-heart ${i < h.hearts ? 'is-on' : ''}"></i>`).join('');
+      }
     }
   }
   const sp = document.getElementById('game-speed');
@@ -703,6 +807,21 @@ function paintGameHud(h) {
     const lvl = Math.max(1, Math.round((h.score || 0) / 60) + 1);
     sp.textContent = `속도 ${lvl}`;
   }
+  const meta = document.getElementById('game-meta');
+  if (meta) {
+    let txt = '';
+    if (h.kind === 'icecream') txt = `${h.pct || 0}% 긁음 · ${h.completed || 0}판 완료`;
+    else if (h.kind === 'fidget') txt = '기구 5종 · 마음대로 만지기';
+    meta.textContent = txt;
+    meta.hidden = !txt;
+  }
+}
+
+function hideGameResult() {
+  const panel = document.getElementById('game-result');
+  if (!panel) return;
+  panel.classList.remove('is-on');
+  panel.setAttribute('aria-hidden', 'true');
 }
 
 function endRound(result) {
@@ -723,10 +842,12 @@ function endRound(result) {
   haptic(isBest && result.score > 0 ? 'success' : 'reward');
 }
 
+/* ── 말랑이 점프 (기존 v1.3.8 그대로) ─────────────── */
 function startRound() {
   if (!gameCanvas || !gameCtx) return null;
   hideGameResult();
-  paintGameBest(store.getBestJump());
+  gameKind = 'jump';
+  paintGameHead('jump');
   gameToy = new SquishyJump({
     audio,
     haptic: toyHaptic('jump'),
@@ -737,8 +858,77 @@ function startRound() {
   resizeGameCanvas();
   gameToy.start();
   store.addJumpPlay();
-  paintGameHud({ score: 0, combo: 0, hearts: gameToy.hearts, maxHearts: gameToy.hearts, over: false, ms: 0 });
+  paintGameHud({ score: 0, combo: 0, hearts: gameToy.hearts, heartsMax: gameToy.hearts, unit: 'm', kind: 'jump' });
   return gameToy;
+}
+
+/* ── 피젯보드 ─────────────────────────────────────── */
+function startFidget() {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = 'fidget';
+  paintGameHead('fidget');
+  gameToy = new FidgetBoard({
+    audio,
+    haptic: toyHaptic('fidget'),
+    onAction: (kind, info) => reportAction(gameToy, kind, info),
+    onHud: (h) => {
+      if (h.score > store.getBestFidget()) {
+        store.setBestFidget(h.score);
+        paintGameBest();
+      }
+      paintGameHud(h);
+    },
+  });
+  resizeGameCanvas();
+  paintGameHud({ score: 0, unit: '번', combo: 0, hearts: null, kind: 'fidget' });
+  return gameToy;
+}
+
+/* ── 철판 아이스크림 ───────────────────────────────── */
+function startIceCream() {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = 'icecream';
+  paintGameHead('icecream');
+  gameToy = new IronPlateIceCream({
+    audio,
+    haptic: toyHaptic('icecream'),
+    onAction: (kind, info) => reportAction(gameToy, kind, info),
+    onHud: (h) => {
+      if (h.score > store.getBestIceRolls()) {
+        store.setBestIceRolls(h.score);
+        paintGameBest();
+      }
+      paintGameHud(h);
+    },
+    onDone: (r) => {
+      store.addIceTray(1);
+      if (r && r.rolls > store.getBestIceRolls()) store.setBestIceRolls(r.rolls);
+      paintGameBest();
+      haptic('reward');
+    },
+  });
+  resizeGameCanvas();
+  paintGameHud({ score: 0, unit: '롤', combo: 0, hearts: null, kind: 'icecream', pct: 0, completed: 0 });
+  return gameToy;
+}
+
+function startGame(kind = 'jump') {
+  if (kind === 'fidget') return startFidget();
+  if (kind === 'icecream') return startIceCream();
+  return startRound();
+}
+
+function resetGame() {
+  if (!gameToy) return false;
+  if (gameKind === 'jump') { startRound(); return true; }
+  gameToy.reset();
+  paintGameHud({ score: 0, unit: GAME_META[gameKind].unit, combo: 0, hearts: null, kind: gameKind });
+  audio.uiPop();
+  haptic('soft');
+  toast('새로 준비했어요', 1200);
+  return true;
 }
 
 function resizeGameCanvas() {
@@ -753,34 +943,122 @@ function resizeGameCanvas() {
   gameToy.resize(gameW, gameH);
 }
 
-function openGame() {
-  if (!gameEl || !gameCanvas || !gameCtx) return false;
+/* ── 허브 ─────────────────────────────────────────── */
+function paintHub() {
+  const host = document.getElementById('dopa-list');
+  if (!host) return;
+  const cards = [
+    {
+      id: 'jump', name: '말랑이 점프', desc: '탭해서 폴짝 · 60초 한 판',
+      art: '<i class="di-ball"></i><i class="di-blob b1"></i><i class="di-blob b2"></i>',
+    },
+    {
+      id: 'fidget', name: '피젯보드', desc: '스위치 · 돌림쇠 · 지퍼 · 팝 · 휠 5종',
+      art: '<i class="di-sw"></i><i class="di-dial"></i><i class="di-zip"></i>',
+    },
+    {
+      id: 'icecream', name: '철판 아이스크림', desc: '밀어서 말린 롤로 긁어 모아요',
+      art: '<i class="di-plate"></i><i class="di-roll r1"></i><i class="di-roll r2"></i>',
+    },
+  ];
+  host.innerHTML = cards.map((c) => `
+    <button class="dopa-item" data-dopa="${c.id}" aria-label="${c.name} 시작">
+      <span class="di-art" aria-hidden="true">${c.art}</span>
+      <span class="di-info">
+        <b class="di-name">${c.name}</b>
+        <small class="di-desc">${c.desc}</small>
+        <em class="di-best" data-hub-best="${c.id}">${bestText(c.id)}</em>
+      </span>
+      <span class="di-go" aria-hidden="true">▶</span>
+    </button>`).join('');
+}
+
+function showHub() {
+  hubOpen = true;
+  gameToy = null;
+  gameKind = 'jump';
+  audio.setToy(null);
+  hideGameResult();
+  const hub = document.getElementById('dopa-hub');
+  if (hub) hub.hidden = false;
+  if (gameStageEl) gameStageEl.hidden = true;
+  const bestWrap = document.getElementById('game-best-wrap');
+  if (bestWrap) bestWrap.hidden = true;
+  const reset = document.getElementById('game-reset');
+  if (reset) reset.hidden = true;
+  const name = document.getElementById('game-name');
+  const tag = document.getElementById('game-tag');
+  if (name) name.textContent = '도파민존';
+  if (tag) tag.textContent = '놀이 모음 · 3종';
+  paintHub();
+  manageLoop();
+}
+
+function hideHub() {
+  hubOpen = false;
+  const hub = document.getElementById('dopa-hub');
+  if (hub) hub.hidden = true;
+  if (gameStageEl) gameStageEl.hidden = false;
+}
+
+function openDopamine() {
+  if (!gameEl) return false;
   audio.unlock();
-  audio.setToy('jump');
   gameOpen = true;
+  gameFromHub = false;
   gameEl.classList.add('is-open');
   gameEl.setAttribute('aria-hidden', 'false');
   bindGameInput();
-  startRound();
+  showHub();
+  if (!history.state || !history.state.game) {
+    try { history.pushState({ game: 'dopa' }, ''); } catch (e) { /* noop */ }
+  }
+  return true;
+}
+
+function openGame(kind = 'jump', { fromHub = false } = {}) {
+  if (!gameEl || !gameCanvas || !gameCtx) return false;
+  audio.unlock();
+  gameOpen = true;
+  gameFromHub = !!fromHub;
+  gameKind = GAME_META[kind] ? kind : 'jump';
+  gameEl.classList.add('is-open');
+  gameEl.setAttribute('aria-hidden', 'false');
+  bindGameInput();
+  hideHub();
+  audio.setToy(gameKind);
+  startGame(gameKind);
   requestAnimationFrame(() => { resizeGameCanvas(); manageLoop(); });
   if (!history.state || !history.state.game) {
-    try { history.pushState({ game: 'jump' }, ''); } catch (e) { /* noop */ }
+    try { history.pushState({ game: gameKind }, ''); } catch (e) { /* noop */ }
   }
   const hint = document.getElementById('game-hint');
   if (hint) { hint.classList.remove('gone'); }
   return true;
 }
 
+function gameBack() {
+  if (hubOpen) { closeGame(); return; }
+  if (gameFromHub) { showHub(); return; }
+  closeGame();
+}
+
 function closeGame({ fromHistory = false } = {}) {
   if (!gameOpen) return;
+  if (gameOpen && gameToy && gameKind === 'fidget') store.setBestFidget(gameToy.touches || 0);
+  if (gameOpen && gameToy && gameKind === 'icecream') store.setBestIceRolls(gameToy.rollCount || 0);
   gameOpen = false;
   gameToy = null;
+  hubOpen = false;
   audio.setToy(null);
   hideGameResult();
   if (gameEl) {
     gameEl.classList.remove('is-open');
     gameEl.setAttribute('aria-hidden', 'true');
   }
+  const hub = document.getElementById('dopa-hub');
+  if (hub) hub.hidden = true;
+  if (gameStageEl) gameStageEl.hidden = false;
   if (!fromHistory && history.state && history.state.game) {
     try { history.back(); } catch (e) { /* noop */ }
   }
@@ -793,28 +1071,91 @@ function bindGameInput() {
   if (!gameCanvas || gameBound) return;
   gameBound = true;
   gameCanvas.style.touchAction = 'none';
-  const tap = (clientX, clientY, id) => {
-    if (!gameOpen || !gameToy) return;
-    if (gameToy.over) { startRound(); return; }
+  const local = (cx, cy) => {
     const r = gameCanvas.getBoundingClientRect();
+    return { x: cx - r.left, y: cy - r.top };
+  };
+  const down = (clientX, clientY, id) => {
+    if (!gameOpen || !gameToy) return;
+    if (gameKind === 'jump' && gameToy.over) { startRound(); return; }
+    const p = local(clientX, clientY);
     inputHost = gameCanvas;
-    lastPt = { x: clientX - r.left, y: clientY - r.top };
-    gameToy.pointerDown(id, lastPt.x, lastPt.y);
+    lastPt = p;
+    gameToy.pointerDown(id, p.x, p.y);
     const hint = document.getElementById('game-hint');
     if (hint) hint.classList.add('gone');
+  };
+  const move = (clientX, clientY, id) => {
+    if (!gameOpen || !gameToy) return;
+    const p = local(clientX, clientY);
+    lastPt = p;
+    if (gameToy.pointerMove) gameToy.pointerMove(id, p.x, p.y);
+  };
+  const up = (id) => {
+    if (!gameOpen || !gameToy) return;
+    if (gameToy.pointerUp) gameToy.pointerUp(id);
   };
   gameCanvas.addEventListener('touchstart', (e) => {
     e.preventDefault();
     audio.unlock();
-    for (const t of e.changedTouches) tap(t.clientX, t.clientY, t.identifier);
+    for (const t of e.changedTouches) down(t.clientX, t.clientY, t.identifier);
   }, { passive: false });
+  gameCanvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) move(t.clientX, t.clientY, t.identifier);
+  }, { passive: false });
+  const touchEnd = (e) => {
+    for (const t of e.changedTouches) up(t.identifier);
+  };
+  gameCanvas.addEventListener('touchend', touchEnd);
+  gameCanvas.addEventListener('touchcancel', touchEnd);
+
   gameCanvas.addEventListener('pointerdown', (e) => {
     if (TOUCH_MODE && e.pointerType === 'touch') return;
     e.preventDefault();
     audio.unlock();
-    tap(e.clientX, e.clientY, e.pointerId);
+    down(e.clientX, e.clientY, e.pointerId);
+  });
+  gameCanvas.addEventListener('pointermove', (e) => {
+    if (TOUCH_MODE && e.pointerType === 'touch') return;
+    if (!gameToy || gameToy.active.size === 0) return;
+    move(e.clientX, e.clientY, e.pointerId);
+  });
+  gameCanvas.addEventListener('pointerup', (e) => {
+    if (TOUCH_MODE && e.pointerType === 'touch') return;
+    up(e.pointerId);
+  });
+  gameCanvas.addEventListener('pointercancel', (e) => {
+    if (TOUCH_MODE && e.pointerType === 'touch') return;
+    up(e.pointerId);
   });
   gameCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+/* ── 상단 빠른 토글 (효과음 · 진동) ───────────────── */
+function paintQuickToggles() {
+  const s = store.state.settings;
+  const sound = s.sound !== false;
+  const vibe = s.vibrate !== false;
+  const bs = document.getElementById('qt-sound');
+  const bv = document.getElementById('qt-vibe');
+  if (bs) {
+    bs.classList.toggle('is-off', !sound);
+    bs.setAttribute('aria-pressed', String(sound));
+    bs.setAttribute('aria-label', sound ? '효과음 끄기' : '효과음 켜기');
+    bs.title = sound ? '효과음 켜짐' : '효과음 꺼짐';
+  }
+  if (bv) {
+    bv.classList.toggle('is-off', !vibe);
+    bv.setAttribute('aria-pressed', String(vibe));
+    bv.setAttribute('aria-label', vibe ? '진동 끄기' : '진동 켜기');
+    bv.title = vibe ? '진동 켜짐' : '진동 꺼짐';
+  }
+  // 설정 화면 스위치도 같은 상태를 보여준다
+  const swS = document.getElementById('sw-sound');
+  const swV = document.getElementById('sw-vibe');
+  if (swS) swS.setAttribute('aria-checked', String(sound));
+  if (swV) swV.setAttribute('aria-checked', String(vibe));
 }
 
 function updateFavButton() {
@@ -979,7 +1320,7 @@ function tick(t) {
   } else if (playOpen && playToy) {
     const d0 = performance.now();
     ctx2d.clearRect(0, 0, canvasW, canvasH);
-    drawStage(ctx2d, canvasW, canvasH, { variant: ART.variant });
+    drawStage(ctx2d, canvasW, canvasH, { variant: ART.variant, backdrop: backdropId });
     playToy.update(dt);
     playToy.draw(ctx2d);
     const dm = performance.now() - d0;
@@ -996,7 +1337,7 @@ function tick(t) {
       const w = c.width / dpr, h = c.height / dpr;
       const d0 = performance.now();
       hctx.clearRect(0, 0, w, h);
-      drawStage(hctx, w, h, { variant: ART.variant });
+      drawStage(hctx, w, h, { variant: ART.variant, backdrop: heroToy && heroToy.themeInfo ? backdropFor(heroToy.themeInfo) : 'pastel' });
       heroToy.update(dt);
       heroToy.draw(hctx);
       const dm = performance.now() - d0;
@@ -1023,6 +1364,19 @@ function designRowHTML(t) {
     </button>`;
 }
 
+function customRowHTML(p) {
+  const c = colorById(p.color);
+  const toy = customToyById(p.toy);
+  const sw = p.photo ? `url(${p.photo})` : c.swatch;
+  const swStyle = p.photo ? `${sw};background-size:cover;background-position:center` : sw;
+  return `<button class="design-row custom-row" id="custom-edit" data-custom-open type="button"
+      aria-haspopup="dialog" aria-label="나만의 커스텀, ${c.name} ${toy.noun} · ${soundById(p.sound).name} 소리. 고치기">
+      <span class="dc-swatch" style="background:${swStyle}" aria-hidden="true"></span>
+      <span class="dc-meta"><em>나만의 커스텀</em><b>${c.name} ${toy.noun} · ${soundById(p.sound).name} 소리</b></span>
+      <span class="dc-caret" aria-hidden="true">고치기</span>
+    </button>`;
+}
+
 function buildControls() {
   if (!playToy) return;
   const sound = store.state.settings.sound;
@@ -1041,29 +1395,38 @@ function buildControls() {
       </button>
     </div>`;
 
+  /* v1.5.0 1단계 — 커스텀 재생 중엔 디자인 대신 '내 커스텀' 줄(무대 높이를 그대로 두려고 한 줄만) */
+  const rowStack = customPlay ? customRowHTML(customPlay) : designRowHTML(theme);
+
   let body = '';
   if (playToy.type === 'keycap') {
     const cur = SWITCHES.find((s) => s.id === playToy.switchType) || SWITCHES[0];
     const lay = playToy.keyLayout || '2x3';
     body = `
-      <div class="panel-label"><span>스위치</span><em>${cur.name} · ${cur.desc}</em></div>
+      <div class="panel-label panel-label-feel">
+        <span>스위치 <em class="pl-count">6축</em></span>
+        <em class="pl-feel"><b>${cur.name} · ${cur.sense || cur.desc}</b><i>${cur.feel || ''}</i></em>
+      </div>
       <div class="switch-row">
         ${SWITCHES.map((s) => `<button class="switch-btn ${s.id === playToy.switchType ? 'is-on' : ''}"
-          data-switch="${s.id}" aria-pressed="${s.id === playToy.switchType}">
-          <i class="kd" style="${s.id === playToy.switchType ? `background:${s.color}` : ''}"></i>${s.name}</button>`).join('')}
+          data-switch="${s.id}" aria-pressed="${s.id === playToy.switchType}"
+          aria-label="${s.name} · ${s.sense || s.desc}"
+          style="${s.id === playToy.switchType ? `border-color:${s.color}` : ''}">
+          <span class="sw-text"><b>${s.name}</b><em>${s.desc}</em></span></button>`).join('')}
       </div>
       <div class="layout-row" role="group" aria-label="키 배열">
         <span class="layout-label">키 배열</span>
         ${KEYCAP_LAYOUTS.map((l) => `<button class="layout-btn ${l.id === lay ? 'is-on' : ''}"
           data-layout="${l.id}" aria-pressed="${l.id === lay}" title="${l.hint}">${l.name}</button>`).join('')}
       </div>
-      <div class="design-gap">${designRowHTML(theme)}</div>
+      <div class="design-gap">${rowStack}</div>
       ${toggles}`;
   } else {
-    body = `${designRowHTML(theme)}
+    body = `${rowStack}
       ${toggles}`;
   }
   playBottom.innerHTML = `<div class="panel">${body}</div>`;
+  paintQuickToggles();
 }
 
 /* ── 디자인 바텀시트 ──────────────────────────────────── */
@@ -1151,6 +1514,204 @@ if (sheetEl) {
   sheetEl.addEventListener('touchcancel', endDrag);
 }
 
+/* ══════════ v1.5.0 1단계 — 나만의 커스텀 만들기 ══════════ */
+
+function paintCustomSheet() {
+  const body = document.getElementById('custom-body');
+  if (!body) return;
+  const top = body.scrollTop;
+  body.innerHTML = sheetHTML({ draft: custom.draft, presets: custom.presets });
+  body.scrollTop = top;
+  const sub = document.getElementById('cs-sub');
+  if (sub) sub.textContent = sheetSub(custom.draft);
+  const apply = document.getElementById('cs-apply');
+  if (apply) {
+    const d = custom.draft;
+    apply.textContent = `이 조합으로 만지기 · ${colorById(d.color).name} ${customToyById(d.toy).noun}`;
+  }
+  const inp = document.getElementById('cs-photo-input');
+  const pick = body.querySelector('[data-cs-photo]');
+  if (pick && inp) {
+    pick.addEventListener('click', () => { audio.unlock(); inp.click(); });
+  }
+  if (inp) {
+    inp.addEventListener('change', async () => {
+      const f = inp.files && inp.files[0];
+      inp.value = '';
+      if (!f) return;
+      await useCustomPhotoFile(f);
+    });
+  }
+}
+
+function openCustomSheet({ reset = false, preset = null } = {}) {
+  const sheet = document.getElementById('custom-sheet');
+  const back = document.getElementById('custom-back');
+  if (!sheet) return false;
+  audio.unlock();
+  closeDesignSheet({ silent: true });
+  const seed = preset
+    ? { toy: preset.toy, color: preset.color, sound: preset.sound, photo: preset.photo || '' }
+    : reset
+      ? {}
+      : {
+        toy: customPlay ? customPlay.toy : (playId || store.getLastToy() || 'squishy'),
+        color: customPlay ? customPlay.color : custom.draft.color,
+        sound: customPlay ? customPlay.sound : custom.draft.sound,
+        photo: customPlay ? (customPlay.photo || '') : '',
+      };
+  custom.beginDraft(seed);
+  paintCustomSheet();
+  if (back) { back.hidden = false; back.classList.add('is-on'); }
+  void sheet.offsetWidth;
+  sheet.classList.add('is-open');
+  sheet.setAttribute('aria-hidden', 'false');
+  csOpen = true;
+  /* 클릭 뒤 브라우저의 기본 포커스 이동이 끝난 다음 틱에 시트의 닫기 버튼으로 */
+  const closeBtn = document.getElementById('custom-close');
+  if (closeBtn) {
+    requestAnimationFrame(() => {
+      if (!csOpen) return;
+      setTimeout(() => {
+        if (!csOpen || document.activeElement === closeBtn) return;
+        try { closeBtn.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+      }, 0);
+    });
+  }
+  audio.uiTap();
+  haptic('soft');
+  return true;
+}
+
+function closeCustomSheet({ silent = false } = {}) {
+  const sheet = document.getElementById('custom-sheet');
+  const back = document.getElementById('custom-back');
+  if (!sheet) return;
+  const was = csOpen;
+  sheet.classList.remove('is-open');
+  sheet.style.transform = '';
+  sheet.setAttribute('aria-hidden', 'true');
+  if (back) back.classList.remove('is-on');
+  csOpen = false;
+  if (was && !silent) { audio.uiTap(); haptic('soft'); }
+}
+
+function setCustomPart(part, id) {
+  const d = custom.draft;
+  if (part === 'toy') { if (!CUSTOM_TOYS.some((t) => t.id === id)) return; d.toy = id; }
+  else if (part === 'color') { if (!CUSTOM_COLORS.some((c) => c.id === id)) return; d.color = id; }
+  else if (part === 'sound') {
+    if (!CUSTOM_SOUNDS.some((s) => s.id === id)) return;
+    d.sound = id;
+    audio.unlock();
+    audio.customSound(id, 'press', 1);      // 고르는 순간 짧게 미리듣기
+    setTimeout(() => { try { audio.customSound(id, 'release', 0.7); } catch (e) { /* noop */ } }, 165);
+    haptic('soft');
+  }
+  paintCustomSheet();
+}
+
+async function useCustomPhotoFile(file) {
+  const res = await photoFromFile(file);
+  if (!res.ok) {
+    toast(res.reason === 'type'
+      ? '이미지 파일만 고를 수 있어요'
+      : '사진을 읽지 못했어요. 다른 사진으로 해보세요', 2300);
+    return res;
+  }
+  custom.draft.photo = res.dataURL;
+  custom.draft.photoName = res.name;
+  paintCustomSheet();
+  toast('사진을 넣었어요 · 이 기기 안에서만 써요', 1900);
+  haptic('reward');
+  return res;
+}
+
+function clearCustomPhoto() {
+  custom.draft.photo = '';
+  custom.draft.photoName = '';
+  paintCustomSheet();
+  audio.uiTap();
+  haptic('soft');
+}
+
+async function openCustomToy(preset) {
+  const meta = toyById(preset.toy);
+  if (!meta || !meta.ready) return false;
+  const texture = await textureFor(preset.color, preset.photo);
+  const texVersion = texture ? nextTextureVersion() : 0;
+  mountPlay(meta, { custom: { ...preset }, texture, texVersion });
+  if (!playOpen) return false;
+  store.play(meta.id);
+  return true;
+}
+
+async function applyCustomDraft() {
+  if (csBusy) return false;
+  csBusy = true;
+  try {
+    const d = { ...custom.draft };
+    custom.upsert({ ...d });
+    if (custom.lastSaved === 'quota') {
+      toast('저장 공간이 부족해 사진 없이 저장했어요 · 지금은 사진 그대로 써요', 2600);
+    }
+    closeCustomSheet({ silent: true });
+    await openCustomToy({ toy: d.toy, color: d.color, sound: d.sound, photo: d.photo });
+    audio.uiPop();
+    haptic('reward');
+    return true;
+  } finally {
+    csBusy = false;
+  }
+}
+
+function applyCustomPreset(id) {
+  const p = custom.byId(id);
+  if (!p) return false;
+  custom.beginDraft({ toy: p.toy, color: p.color, sound: p.sound, photo: p.photo });
+  return applyCustomDraft();
+}
+
+function deleteCustomPreset(id) {
+  const p = custom.byId(id);
+  if (!custom.remove(id)) return false;
+  paintCustomSheet();
+  toast(p ? `${presetLabel(p)}을(를) 지웠어요` : '지웠어요', 1600);
+  haptic('soft');
+  return true;
+}
+
+/* 시트를 아래로 쓸어내려 닫기 */
+const customSheetEl = document.getElementById('custom-sheet');
+let csDrag = null;
+if (customSheetEl) {
+  customSheetEl.addEventListener('touchstart', (e) => {
+    if (!csOpen || e.touches.length !== 1) { csDrag = null; return; }
+    const bodyEl = document.getElementById('custom-body');
+    if (bodyEl && bodyEl.scrollTop > 0) { csDrag = null; return; }
+    csDrag = { y: e.touches[0].clientY, dy: 0 };
+  }, { passive: true });
+  customSheetEl.addEventListener('touchmove', (e) => {
+    if (!csDrag || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - csDrag.y;
+    csDrag.dy = dy;
+    if (dy > 0) {
+      customSheetEl.style.transition = 'none';
+      customSheetEl.style.transform = `translateY(${Math.round(dy)}px)`;
+    }
+  }, { passive: true });
+  const endCsDrag = () => {
+    if (!csDrag) return;
+    const dy = csDrag.dy;
+    csDrag = null;
+    customSheetEl.style.transition = '';
+    if (dy > 70) closeCustomSheet();
+    else customSheetEl.style.transform = '';
+  };
+  customSheetEl.addEventListener('touchend', endCsDrag);
+  customSheetEl.addEventListener('touchcancel', endCsDrag);
+}
+
 function setTheme(themeId) {
   if (!playToy) return;
   const list = themeList(playId);
@@ -1159,10 +1720,19 @@ function setTheme(themeId) {
   const t = list[idx];
   playToy.setTheme(idx);
   store.setTheme(playId, t.id);
+  backdropId = backdropFor(t);
   buildControls();
   paintSheet();
   audio.uiTap();
   haptic('soft');
+}
+
+/* v1.5.0 2단계 — 고른 디자인에 맞는 무대 배경 id (stage.js가 크기별로 캐시) */
+let backdropId = 'pastel';
+function refreshBackdrop() {
+  const { theme } = currentDesign();
+  backdropId = backdropFor(theme);
+  return backdropId;
 }
 
 function setSwitch(id) {
@@ -1187,16 +1757,19 @@ function setLayout(id) {
 }
 
 function toggleSetting(key) {
-  const next = !store.state.settings[key];
-  store.setSetting(key, next);
-  if (key === 'sound') audio.setEnabled(next);
+  const prop = key === 'vibe' ? 'vibrate' : key;
+  const next = !store.state.settings[prop];
+  store.setSetting(prop, next);
+  if (prop === 'sound') audio.setEnabled(next);
   buildControls();
   if (next) {
     audio.unlock();
-    if (key === 'sound') audio.uiPop();
+    if (prop === 'sound') audio.uiPop();
   }
   haptic('soft');
-  toast(next ? (key === 'sound' ? '효과음을 켰어요' : '진동을 켰어요') : (key === 'sound' ? '효과음을 껐어요' : '진동을 껐어요'), 1300);
+  paintQuickToggles();
+  toast(next ? (prop === 'sound' ? '효과음을 켰어요' : '진동을 켰어요') : (prop === 'sound' ? '효과음을 껐어요' : '진동을 껐어요'), 1300);
+  return next;
 }
 
 /* ── 설정 화면 이벤트 ─────────────────────────────────── */
@@ -1319,11 +1892,22 @@ function closeModal() {
 
 /* ── 전역 클릭 위임 ───────────────────────────────────── */
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-tab],[data-toytab],[data-layout],[data-design-open],[data-design-close],[data-game],[data-game-close],[data-game-restart],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill,.game-card');
+  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-quick],[data-tab],[data-toytab],[data-layout],[data-design-open],[data-design-close],[data-game],[data-game-close],[data-game-restart],[data-game-reset],[data-dopa],[data-dopa-open],[data-custom-open],[data-cs-toy],[data-cs-color],[data-cs-sound],[data-cs-photo-clear],[data-cs-preset],[data-cs-del],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill,.game-card,.dopa-card,.dopa-item');
   if (!el) return;
   const id = el.id;
 
-  if ('game' in el.dataset) { openGame(); return; }
+  if ('customOpen' in el.dataset) { openCustomSheet(); return; }
+  if (el.dataset.csToy) { setCustomPart('toy', el.dataset.csToy); return; }
+  if (el.dataset.csColor) { setCustomPart('color', el.dataset.csColor); return; }
+  if (el.dataset.csSound) { setCustomPart('sound', el.dataset.csSound); return; }
+  if ('csPhotoClear' in el.dataset) { clearCustomPhoto(); return; }
+  if (el.dataset.csPreset) { applyCustomPreset(el.dataset.csPreset); return; }
+  if (el.dataset.csDel) { deleteCustomPreset(el.dataset.csDel); return; }
+  if (el.dataset.quick) { toggleSetting(el.dataset.quick); return; }
+  if ('dopaOpen' in el.dataset) { openDopamine(); return; }
+  if (el.dataset.dopa) { openGame(el.dataset.dopa, { fromHub: true }); return; }
+  if ('gameReset' in el.dataset) { resetGame(); return; }
+  if ('game' in el.dataset) { openGame(el.dataset.game || 'jump'); return; }
   if ('gameClose' in el.dataset) { closeGame(); return; }
   if ('gameRestart' in el.dataset) { startRound(); return; }
   if ('designOpen' in el.dataset) { openDesignSheet(); return; }
@@ -1353,8 +1937,12 @@ document.addEventListener('click', (e) => {
 
   switch (id) {
     case 'home-settings': go('settings'); break;
-    case 'game-back': closeGame(); break;
+    case 'game-back': gameBack(); break;
     case 'play-back': closePlay(); break;
+    case 'custom-close': closeCustomSheet(); break;
+    case 'custom-back': closeCustomSheet(); break;
+    case 'cs-apply': applyCustomDraft(); break;
+    case 'game-reset': resetGame(); break;
     case 'play-reset':
       if (playToy) {
         playToy.reset();
@@ -1397,6 +1985,7 @@ document.addEventListener('click', (e) => {
       ok: '초기화',
       action: () => {
         store.reset();
+        custom.clearAll();
         photoTexture.revert();
         applyPhotoTexture();
         syncAudio();
@@ -1412,14 +2001,15 @@ document.addEventListener('click', (e) => {
 /* 키보드 접근성 */
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (gameOpen) closeGame();
+    if (csOpen) closeCustomSheet();
+    else if (gameOpen) closeGame();
     else if (sheetOpen) closeDesignSheet();
     else if (!modalBack.hidden) closeModal();
     else if (playOpen) closePlay();
     return;
   }
   /* v1.4.0 — 데스크톱 키보드 조작: 플레이 중 ←/→ 토이 전환, 탭바 ←/→ 포커스 이동 */
-  if (playOpen && !sheetOpen && !gameOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+  if (playOpen && !sheetOpen && !csOpen && !gameOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     e.preventDefault();
     stepToy(e.key === 'ArrowLeft' ? -1 : 1);
     return;
@@ -1502,6 +2092,7 @@ function boot() {
   syncAudio();
   go('home', { force: true });
   paintTabs();
+  paintQuickToggles();
   updateOnlineStatus();
   paintGameBest(store.getBestJump());
   // v1.3.8 — 기기에 저장해 둔 얼굴 사진이 있으면 말랑이에 다시 얹는다
@@ -1544,7 +2135,7 @@ function boot() {
   });
   window.__ASMR = {
     ready: true,
-    version: '1.4.1',
+    version: '1.5.0',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -1615,6 +2206,22 @@ function boot() {
       };
     },
     designList: (id) => themeList(id).map((t) => ({ id: t.id, name: t.name, swatch: t.swatch })),
+    /* v1.5.0 2단계 검증용 — 디자인·배경 */
+    allDesigns: () => Object.fromEntries(TOYS.map((t) => [t.id, themeList(t.id).map((d) => ({
+      id: d.id, name: d.name, swatch: d.swatch, bg: d.bg || null,
+      deco: d.deco || (d.fill && d.fill.deco) || d.pat || null,
+      icons: d.icons ? d.icons.slice() : null,
+    }))])),
+    designCount: () => TOYS.reduce((n, t) => n + themeList(t.id).length, 0),
+    backdrop: () => ({ id: backdropId, ...backdropInfo(backdropId), stage: stageInfo() }),
+    backdrops: () => BACKDROP_IDS.map((id) => ({ id, ...backdropInfo(id) })),
+    stageReset: () => { resetStage(); return stageInfo(); },
+    stagePixel: (fx, fy) => sampleStage(fx, fy),
+    selectDesign: (toyId, id) => {
+      if (playOpen && playId !== toyId) openToy(toyId);
+      setTheme(id);
+      return themeList(toyId).find((t) => t.id === id) ? id : null;
+    },
     /* v1.3.7 검증용 — 키캡 배열 */
     keycapLayout: () => (playToy && playToy.keyLayout) || store.getKeycapLayout(),
     keycapLayouts: () => KEYCAP_LAYOUTS.map((l) => ({ ...l })),
@@ -1667,7 +2274,55 @@ function boot() {
     setPhotoSaveOption: (on) => { store.setPhotoSave(!!on); return store.getPhotoSave(); },
     squishyTexture: () => (playToy && playToy.textureInfo ? playToy.textureInfo() : null),
     /* v1.3.8 검증용 — 미니게임 「말랑이 점프」 */
-    openGame: () => openGame(),
+    openGame: (kind, opts) => openGame(kind || 'jump', opts || {}),
+    openDopamine: () => openDopamine(),
+    gameBack: () => { gameBack(); return { open: gameOpen, hub: hubOpen }; },
+    hub: () => ({
+      open: hubOpen,
+      cards: [...document.querySelectorAll('#dopa-list .dopa-item')].map((b) => ({
+        id: b.dataset.dopa,
+        name: (b.querySelector('.di-name') || {}).textContent || '',
+        desc: (b.querySelector('.di-desc') || {}).textContent || '',
+        best: (b.querySelector('[data-hub-best]') || {}).textContent || '',
+        visible: !b.closest('[hidden]'),
+      })),
+    }),
+    gameKind: () => gameKind,
+    gameFromHub: () => gameFromHub,
+    setGame: (kind) => { openGame(kind, { fromHub: !!(document.getElementById('dopa-hub') && !document.getElementById('dopa-hub').hidden) }); return gameKind; },
+    resetGame: () => resetGame(),
+    fidget: () => (gameToy && gameToy.type === 'fidget' ? gameToy.debug() : null),
+    icecream: () => (gameToy && gameToy.type === 'icecream' ? gameToy.debug() : null),
+    fidgetItems: () => FIDGET_ITEMS.map((i) => ({ ...i })),
+    icePalettes: () => ICE_PALETTES.map((p) => ({ id: p.id, name: p.name, colors: p.colors.slice() })),
+    bestFidget: () => store.getBestFidget(),
+    bestIceRolls: () => store.getBestIceRolls(),
+    iceTrays: () => store.getIceTrays(),
+    switches: () => SWITCHES.map((s) => ({ ...s })),
+    switchProfiles: () => JSON.parse(JSON.stringify(SWITCH_PROFILES)),
+    keySounds: (types) => audio.renderKeySounds(types),
+    quickToggles: () => {
+      const r = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return {
+          id, on: el.getAttribute('aria-pressed') === 'true', label: el.getAttribute('aria-label'),
+          w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10,
+          left: Math.round(b.left), top: Math.round(b.top), right: Math.round(b.right), bottom: Math.round(b.bottom),
+          off: el.classList.contains('is-off'),
+        };
+      };
+      const ix = (a, b) => a && b && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+      const snd = r('qt-sound'); const vib = r('qt-vibe');
+      const back = r('play-back'); const fav = r('play-fav'); const rst = r('play-reset');
+      return {
+        sound: snd, vibe: vib, back, fav, reset: rst,
+        overlaps: [[snd, back], [snd, fav], [snd, rst], [vib, back], [vib, fav], [vib, rst], [snd, vib]]
+          .filter(([a, b]) => ix(a, b)).length,
+        inView: !!snd && !!vib && snd.top >= 0 && snd.left >= 0 && vib.right <= window.innerWidth + 0.5,
+      };
+    },
     closeGame: () => { closeGame(); return gameOpen; },
     gameRestart: () => { startRound(); return gameToy ? gameToy.debug() : null; },
     game: () => (gameToy ? gameToy.debug() : null),
@@ -1678,14 +2333,111 @@ function boot() {
     gameForceClear: () => (gameToy ? gameToy.forceClear() : null),
     gameHud: () => ({
       score: (document.getElementById('game-score') || {}).textContent || '',
+      unit: (document.getElementById('game-unit') || {}).textContent || '',
       combo: (document.getElementById('game-combo') || {}).textContent || '',
+      meta: (document.getElementById('game-meta') || {}).textContent || '',
+      heartsHidden: !!(document.getElementById('game-hearts') || {}).hidden,
       resultOn: !!(document.getElementById('game-result') || {}).classList
         && document.getElementById('game-result').classList.contains('is-on'),
       resultScore: (document.getElementById('gr-score') || {}).textContent || '',
       resultBest: (document.getElementById('gr-best') || {}).textContent || '',
       newMark: !(document.getElementById('gr-new') || {}).hidden,
+      name: (document.getElementById('game-name') || {}).textContent || '',
+      tag: (document.getElementById('game-tag') || {}).textContent || '',
     }),
     jumpPlays: () => Number(store.state.jumpPlays) || 0,
+    /* v1.5.0 1단계 — 나만의 커스텀 만들기 검증용 */
+    custom: {
+      open: (opts) => openCustomSheet(opts || {}),
+      close: () => { closeCustomSheet(); return csOpen; },
+      apply: () => applyCustomDraft(),
+      setToy: (id) => { setCustomPart('toy', id); return custom.draft.toy; },
+      setColor: (id) => { setCustomPart('color', id); return custom.draft.color; },
+      setSound: (id) => { setCustomPart('sound', id); return custom.draft.sound; },
+      setPhoto: async (b64, name = 'custom-fixture.png') => {
+        const bin = atob(String(b64 || '').split(',').pop());
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        const file = new File([arr], name, { type: 'image/png' });
+        const res = await useCustomPhotoFile(file);
+        return { ok: !!res.ok, bytes: (custom.draft.photo || '').length };
+      },
+      clearPhoto: () => { clearCustomPhoto(); return !!custom.draft.photo; },
+      preview: (id) => { audio.unlock(); audio.previewCustom(id || custom.draft.sound); return id || custom.draft.sound; },
+      previewCount: () => Number(audio.previewCustomCount) || 0,
+      audioCount: () => Number(audio.customCount) || 0,
+      audioLast: () => (audio.customLast ? { ...audio.customLast } : null),
+      applyPreset: (id) => applyCustomPreset(id),
+      removePreset: (id) => deleteCustomPreset(id),
+      clearPresets: () => { custom.clearAll(); paintCustomSheet(); return custom.presets.length; },
+      play: (preset) => openCustomToy({ ...preset }),
+      editing: () => (customPlay
+        ? { toy: customPlay.toy, color: customPlay.color, sound: customPlay.sound, photo: !!customPlay.photo }
+        : null),
+      texture: () => (playToy && playToy.textureInfo ? playToy.textureInfo() : null),
+      look: () => {
+        if (!playToy || !playToy.themeInfo) return null;
+        const t = playToy.themeInfo;
+        return { id: t.id, name: t.name, swatch: t.swatch, keys: Object.keys(t) };
+      },
+      soundStats: () => {
+        if (!playToy) return null;
+        const s = statsOf(playToy.audio);
+        return s ? { sound: s.sound, calls: s.calls, byAction: { ...s.byAction } } : null;
+      },
+      audioPeaks: (kinds) => audio.renderCustom(kinds),
+      state: () => {
+        const pick = (sel, attr) => {
+          const n = document.querySelector(`#custom-body ${sel}.is-on`);
+          return n ? n.dataset[attr] : null;
+        };
+        return {
+          open: csOpen,
+          draft: { toy: custom.draft.toy, color: custom.draft.color, sound: custom.draft.sound, hasPhoto: !!custom.draft.photo },
+          photoBytes: (custom.draft.photo || '').length,
+          presets: custom.presets.map((p) => ({
+            id: p.id, toy: p.toy, color: p.color, sound: p.sound, photo: !!p.photo,
+            label: presetLabel(p), sub: presetSub(p),
+          })),
+          max: MAX_PRESETS,
+          saved: custom.lastSaved,
+          playing: customPlay
+            ? { toy: customPlay.toy, color: customPlay.color, sound: customPlay.sound, photo: !!customPlay.photo }
+            : null,
+          counts: {
+            toys: document.querySelectorAll('#custom-body .cs-toy').length,
+            colors: document.querySelectorAll('#custom-body .cs-color').length,
+            sounds: document.querySelectorAll('#custom-body .cs-snd').length,
+            saved: document.querySelectorAll('#custom-body .cs-saved-item').length,
+          },
+          selected: {
+            toy: pick('.cs-toy', 'csToy'),
+            color: pick('.cs-color', 'csColor'),
+            sound: pick('.cs-snd', 'csSound'),
+          },
+          applyLabel: (document.getElementById('cs-apply') || {}).textContent || '',
+          sub: (document.getElementById('cs-sub') || {}).textContent || '',
+        };
+      },
+      layout: () => {
+        const sheet = document.getElementById('custom-sheet');
+        const body = document.getElementById('custom-body');
+        const r = sheet ? sheet.getBoundingClientRect() : null;
+        return {
+          vw: window.innerWidth, vh: window.innerHeight,
+          docW: document.documentElement.scrollWidth,
+          overflowX: document.documentElement.scrollWidth - window.innerWidth,
+          sheet: r ? { top: Math.round(r.top), bottom: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) } : null,
+          body: body ? { sh: body.scrollHeight, ch: body.clientHeight, sw: body.scrollWidth, cw: body.clientWidth } : null,
+          visible: !!(sheet && sheet.classList.contains('is-open')),
+          stored: (() => { try { return (localStorage.getItem('monggeulkkuk.custom.v1') || '').length; } catch (e) { return -1; } })(),
+        };
+      },
+      presetsRaw: () => custom.presets.map((p) => ({ ...p, photo: p.photo ? 'data' : '' })),
+      colors: () => CUSTOM_COLORS.map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
+      sounds: () => CUSTOM_SOUNDS.map((s) => ({ ...s })),
+      toys: () => CUSTOM_TOYS.map((t) => ({ ...t })),
+    },
     /* v1.4.0 — 디테일 패스 검증용 */
     online: () => navigator.onLine !== false,
     offlineBadge: () => {

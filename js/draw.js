@@ -268,6 +268,131 @@ export function mulberry(a) {
   };
 }
 
+/* v1.5.0 2단계 — 디자인별 표면 무늬.
+   토이 표면 레이어(정적 캐시) 안에서 한 번만 그린다. 클립은 호출하는 쪽이 건다. */
+export function patternField(ctx, w, h, {
+  kind = 'dots', color = '#ffffff', color2 = null, seed = 11,
+  alpha = 0.22, density = 1, size = 1,
+} = {}) {
+  const m = Math.min(w, h) || 1;
+  const rnd = mulberry(seed);
+  const n = Math.max(4, Math.round(26 * density * (w * h) / (m * m)));
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const c2 = color2 || color;
+
+  if (kind === 'dots' || kind === 'flecks') {
+    for (let i = 0; i < n; i++) {
+      ctx.fillStyle = i % 3 === 0 ? c2 : color;
+      ctx.beginPath();
+      ctx.arc(rnd() * w, rnd() * h, m * (0.004 + rnd() * 0.010) * size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'seeds') {
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * w, y = rnd() * h, a = rnd() * Math.PI * 2;
+      ctx.fillStyle = i % 4 === 0 ? c2 : color;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, m * 0.010 * size, m * 0.0055 * size, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (kind === 'stripes') {
+    const step = m * 0.14 / size;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = m * 0.035 * size;
+    for (let x = -h; x < w + h; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + h * 0.45, h);
+      ctx.stroke();
+    }
+  } else if (kind === 'waves') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, m * 0.007 * size);
+    const rows = Math.max(3, Math.round(h / (m * 0.12)));
+    for (let r = 0; r < rows; r++) {
+      const y = (r + 0.5) * (h / rows);
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += w / 16) {
+        const yy = y + Math.sin((x / w) * Math.PI * 2 + r) * m * 0.018;
+        if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+  } else if (kind === 'stars') {
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * w, y = rnd() * h, r = m * (0.008 + rnd() * 0.010) * size;
+      ctx.fillStyle = i % 3 === 0 ? c2 : color;
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const a = -Math.PI / 2 + (k / 10) * Math.PI * 2;
+        const rr = k % 2 ? r * 0.44 : r;
+        if (k === 0) ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        else ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (kind === 'hearts') {
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * w, y = rnd() * h, r = m * (0.010 + rnd() * 0.010) * size;
+      ctx.fillStyle = i % 3 === 0 ? c2 : color;
+      ctx.beginPath();
+      ctx.moveTo(x, y + r * 0.85);
+      ctx.bezierCurveTo(x - r * 1.5, y - r * 0.35, x - r * 0.45, y - r * 1.3, x, y - r * 0.35);
+      ctx.bezierCurveTo(x + r * 0.45, y - r * 1.3, x + r * 1.5, y - r * 0.35, x, y + r * 0.85);
+      ctx.fill();
+    }
+  } else if (kind === 'sprinkle') {
+    ctx.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * w, y = rnd() * h, a = rnd() * Math.PI * 2;
+      const len = m * (0.012 + rnd() * 0.014) * size;
+      ctx.strokeStyle = i % 3 === 0 ? c2 : color;
+      ctx.lineWidth = Math.max(1.2, m * 0.006 * size);
+      ctx.beginPath();
+      ctx.moveTo(x - Math.cos(a) * len / 2, y - Math.sin(a) * len / 2);
+      ctx.lineTo(x + Math.cos(a) * len / 2, y + Math.sin(a) * len / 2);
+      ctx.stroke();
+    }
+  } else if (kind === 'checker') {
+    const s = m * 0.10 / size;
+    for (let y = 0; y < h; y += s) {
+      for (let x = 0; x < w; x += s) {
+        if (((Math.round(x / s) + Math.round(y / s)) % 2) === 0) continue;
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, s, s);
+      }
+    }
+  } else if (kind === 'bubbles') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, m * 0.005 * size);
+    for (let i = 0; i < n; i++) {
+      ctx.beginPath();
+      ctx.arc(rnd() * w, rnd() * h, m * (0.008 + rnd() * 0.022) * size, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (kind === 'leaf') {
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * w, y = rnd() * h, a = rnd() * Math.PI * 2;
+      const r = m * (0.012 + rnd() * 0.012) * size;
+      ctx.fillStyle = i % 3 === 0 ? c2 : color;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.5, r * 0.65, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
 /** 프레임레이트 측정기 (진단용) */
 export class FpsMeter {
   constructor(n = 90) { this.n = n; this.buf = []; }

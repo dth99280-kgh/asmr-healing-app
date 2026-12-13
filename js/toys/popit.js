@@ -1,7 +1,7 @@
 /* popit.js — 팝잇: 실리콘 버블 판 · 눌린 버블이 오목하게 남는다 */
 
 import {
-  roundRect, softShadow, rgba, shade, clamp,
+  roundRect, softShadow, rgba, shade, clamp, patternField,
   createLayer, resizeLayer, grainTile, grainOver, ART,
 } from '../draw.js';
 import { emit } from './act.js';
@@ -42,6 +42,31 @@ export const POPIT_THEMES = [
     id: 'sodapop', name: '소다 팝', swatch: 'linear-gradient(150deg,#f4fbff,#9fd2f7)',
     board1: '#f6fcff', board2: '#cfe9ff', rim: '#9dc9ef',
     bubble1: '#ffffff', bubble2: '#e2f3ff', bubble3: '#9fd2f7', deep: '#5f9fc9', ink: '#3f759b',
+  },
+  /* v1.5.0 2단계 — 팝잇 새 디자인 4종 (pat = 판 표면 무늬) */
+  {
+    id: 'rainbow', name: '무지개', swatch: 'linear-gradient(120deg,#ffd6e6,#ffeaa8 35%,#cfe6ff 68%,#d6f7ea)',
+    board1: '#fff8fc', board2: '#ffe6f2', rim: '#f2b8d8',
+    bubble1: '#ffffff', bubble2: '#ffe6f2', bubble3: '#f2a9cf', deep: '#c98ab8', ink: '#8f5f86',
+    pat: 'stripes', patC: '#ffd6e6', bg: 'rainbow',
+  },
+  {
+    id: 'cherry', name: '체리', swatch: 'linear-gradient(150deg,#fff5f7,#f2607e)',
+    board1: '#fff6f8', board2: '#ffd6de', rim: '#f2a9b8',
+    bubble1: '#fffdfe', bubble2: '#ffdde4', bubble3: '#ff8fa6', deep: '#c95a72', ink: '#8f3a52',
+    pat: 'dots', patC: '#ffffff', bg: 'candy',
+  },
+  {
+    id: 'mintchoco', name: '민트초코', swatch: 'linear-gradient(150deg,#eefbf5,#8fd9c0 62%,#5a3a2c)',
+    board1: '#f8fffb', board2: '#d7f2e6', rim: '#a8d9c8',
+    bubble1: '#ffffff', bubble2: '#e2faf1', bubble3: '#9de5cf', deep: '#4f9f88', ink: '#3a7a67',
+    pat: 'flecks', patC: '#5a3a2c', bg: 'mint',
+  },
+  {
+    id: 'cloud', name: '구름', swatch: 'linear-gradient(150deg,#ffffff,#dbe9fb)',
+    board1: '#fffdfe', board2: '#e8eefb', rim: '#c2cfe8',
+    bubble1: '#ffffff', bubble2: '#f0f5ff', bubble3: '#cfdcf5', deep: '#8fa2c8', ink: '#5f7196',
+    pat: 'dots', patC: '#ffffff', bg: 'clouds',
   },
 ];
 
@@ -440,6 +465,12 @@ export class Popit {
     ctx.fillRect(0, h * 0.82, w, h * 0.18);
 
     // 실리콘 그레인
+    if (T.pat) {
+      patternField(ctx, w, h, {
+        kind: T.pat, color: T.patC || '#ffffff', seed: 1200 + this.theme * 13,
+        alpha: T.pat === 'stripes' ? 0.18 : 0.24, density: 0.9,
+      });
+    }
     const tile = grainTile({ size: 160, cell: clamp(Math.round(ss * 1.4), 2, 8), seed: 211 + this.theme * 7 });
     grainOver(ctx, tile, P.grain, 'overlay');
 

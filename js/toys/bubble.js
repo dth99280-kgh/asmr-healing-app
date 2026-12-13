@@ -1,7 +1,7 @@
 /* bubble.js — 뽁뽁이: 에어캡 시트 · 드래그로 연속 파열 · 쭈그러진 자국 */
 
 import {
-  roundRect, softShadow, rgba, clamp,
+  roundRect, softShadow, rgba, clamp, patternField,
   createLayer, resizeLayer, grainTile, grainOver, ART,
 } from '../draw.js';
 import { emit } from './act.js';
@@ -42,6 +42,31 @@ export const BUBBLE_THEMES = [
     id: 'starry', name: '별및 시트', swatch: 'linear-gradient(150deg,#ffffff,#c3c9f2)',
     film1: '#ffffff', film2: '#f1f3ff', film3: '#dde1f8', rim: '#b0b7e0',
     bub1: '#ffffff', bub2: '#eef1ff', bub3: '#c3c9f2', deep: '#8790c4', ink: '#626b9c',
+  },
+  /* v1.5.0 2단계 — 뽁뽁이 새 디자인 4종 (pat = 필름 표면 무늬) */
+  {
+    id: 'peach', name: '복숭아 시트', swatch: 'linear-gradient(150deg,#fff6f0,#ffc0a0)',
+    film1: '#ffffff', film2: '#fff1e8', film3: '#ffdcc8', rim: '#f2b79c',
+    bub1: '#ffffff', bub2: '#ffeade', bub3: '#ffc6a8', deep: '#d9916f', ink: '#a86a4a',
+    pat: 'dots', patC: '#ffffff', bg: 'sparkle',
+  },
+  {
+    id: 'lavender', name: '라벤더 시트', swatch: 'linear-gradient(150deg,#fbf8ff,#cbb8f0)',
+    film1: '#ffffff', film2: '#f6f1ff', film3: '#e4dafb', rim: '#c0ade4',
+    bub1: '#ffffff', bub2: '#f2ecff', bub3: '#cbb8f0', deep: '#9380bd', ink: '#6f5a9c',
+    pat: 'stars', patC: '#ffffff', bg: 'pearl',
+  },
+  {
+    id: 'ocean', name: '바다 시트', swatch: 'linear-gradient(150deg,#eefcff,#7fc9e8)',
+    film1: '#ffffff', film2: '#ecfaff', film3: '#cdeefb', rim: '#9fd0e6',
+    bub1: '#ffffff', bub2: '#e2f7ff', bub3: '#9fd7ee', deep: '#5f9dbd', ink: '#3f7a9c',
+    pat: 'waves', patC: '#ffffff', bg: 'water',
+  },
+  {
+    id: 'honey', name: '벌집 시트', swatch: 'linear-gradient(150deg,#fffcf2,#ffd66e)',
+    film1: '#ffffff', film2: '#fff8e2', film3: '#ffeab8', rim: '#e6c780',
+    bub1: '#ffffff', bub2: '#fff4d6', bub3: '#ffd66e', deep: '#c99a2e', ink: '#9a7522',
+    pat: 'dots', patC: '#fff0c4', bg: 'honey',
   },
 ];
 
@@ -545,6 +570,12 @@ export class Bubblewrap {
     ctx.restore();
 
     // 가장자리 그늘
+    if (T.pat) {
+      patternField(ctx, w, h, {
+        kind: T.pat, color: T.patC || '#ffffff', seed: 1700 + this.theme * 9,
+        alpha: 0.22, density: 0.85,
+      });
+    }
     const eg = ctx.createLinearGradient(0, h * 0.7, 0, h);
     eg.addColorStop(0, 'rgba(255,255,255,0)');
     eg.addColorStop(1, rgba(T.deep, 0.12));

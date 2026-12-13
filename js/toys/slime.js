@@ -36,6 +36,53 @@ export const SLIME_THEMES = [
     id: 'milktea', name: '밀크티', swatch: 'linear-gradient(150deg,#fff9f2,#c9a077)',
     c1: '#fffaf4', c2: '#ecd6bd', c3: '#c9a077', deep: '#96724c', glow: '#fff5e9', gloss: 0.9,
   },
+  /* v1.5.0 2단계 — 말랑꾹 최신 디자인 9종. deco = 몸통 안쪽에 실제로 그리는 표면 디테일,
+     bg = 플레이 스테이지 배경 질감(js/backdrop.js) */
+  {
+    id: 'watermelon', name: '워터멜론 물', swatch: 'linear-gradient(150deg,#fff4f7,#ff9fb2 62%,#a9d98a)',
+    c1: '#fffafb', c2: '#ffd7e0', c3: '#ff9aae', deep: '#d9617a', glow: '#fff0f4', gloss: 1.15,
+    deco: 'seeds', bg: 'watermelon',
+  },
+  {
+    id: 'cloud', name: '클라우드', swatch: 'linear-gradient(150deg,#ffffff,#dbe9fb)',
+    c1: '#ffffff', c2: '#e8f3ff', c3: '#c9dff8', deep: '#9cb9dc', glow: '#f6fbff', gloss: 0.95,
+    deco: 'clouds', bg: 'clouds',
+  },
+  {
+    id: 'sorbet', name: '샤베트', swatch: 'linear-gradient(150deg,#fffaf3,#ffc9c2 60%,#bfe8dd)',
+    c1: '#fffdf8', c2: '#ffe7de', c3: '#ffc0b8', deep: '#dc8b86', glow: '#fff8f2', gloss: 0.55,
+    deco: 'crystals', bg: 'sparkle',
+  },
+  {
+    id: 'butter', name: '버터', swatch: 'linear-gradient(150deg,#fffdf0,#ffdf94)',
+    c1: '#fffef7', c2: '#fff3cf', c3: '#ffe19b', deep: '#d9ab52', glow: '#fffaea', gloss: 1.05,
+    deco: 'butter', bg: 'butter',
+  },
+  {
+    id: 'pearlcrunch', name: '진주 크런치', swatch: 'linear-gradient(150deg,#fffdfe,#e7d8ec 55%,#f7e7c8)',
+    c1: '#fffdfe', c2: '#f6ecf8', c3: '#e2d2e8', deep: '#b297bf', glow: '#fdf7ff', gloss: 1.3,
+    deco: 'pearls', bg: 'pearl',
+  },
+  {
+    id: 'waxbbu', name: '왁뿌', swatch: 'linear-gradient(150deg,#f4fffb,#bfe8dc 55%,#f8d9e2)',
+    c1: '#f9fffd', c2: '#dcf4ec', c3: '#b6e2d4', deep: '#7fbfae', glow: '#f2fffb', gloss: 1.2,
+    deco: 'wax', bg: 'frost',
+  },
+  {
+    id: 'rainbow', name: '무지개', swatch: 'linear-gradient(120deg,#ffd6e6,#ffeaa8 35%,#cfe6ff 68%,#d6f7ea)',
+    c1: '#fff8fd', c2: '#ffd9e8', c3: '#d6c8f8', deep: '#a08fd6', glow: '#fff3fb', gloss: 1.25,
+    deco: 'rainbow', bg: 'rainbow',
+  },
+  {
+    id: 'ocean', name: '바다', swatch: 'linear-gradient(150deg,#eafcff,#7fd0e8 55%,#bfe8c9)',
+    c1: '#f2feff', c2: '#c8f0f8', c3: '#7fd0e8', deep: '#3f9ab5', glow: '#eafcff', gloss: 1.15,
+    deco: 'ocean', bg: 'water',
+  },
+  {
+    id: 'kiwi', name: '키위', swatch: 'linear-gradient(150deg,#f7ffe9,#a9d963 60%,#7ab84a)',
+    c1: '#fbfff2', c2: '#e0f6b8', c3: '#b5e07a', deep: '#6f9e3e', glow: '#f7ffea', gloss: 1.0,
+    deco: 'kiwi', bg: 'kiwi',
+  },
 ];
 
 const N = 28;
@@ -112,6 +159,11 @@ export class Slime {
     this.builds = 0;
     this.lastBuildMs = 0;
     this.drawMs = 0;
+
+    /* v1.5.0 — 커스텀 사진 무늬 */
+    this.texture = null;
+    this.textureVersion = 0;
+    this.textureName = '';
   }
 
   get themeInfo() { return SLIME_THEMES[this.theme]; }
@@ -120,6 +172,26 @@ export class Slime {
     this.theme = ((i % SLIME_THEMES.length) + SLIME_THEMES.length) % SLIME_THEMES.length;
     this._artKey = '';
     this._seedBubbles();
+  }
+
+  /** 사진 텍스처 (null이면 기본 젤). 버전이 바뀌면 몸통을 다시 굽는다 */
+  setPhotoTexture(canvas, version = 0, name = '') {
+    const changed = this.texture !== (canvas || null) || this.textureVersion !== version;
+    this.texture = canvas || null;
+    this.textureVersion = version;
+    this.textureName = name || '';
+    if (changed) this._artKey = '';
+    return !!this.texture;
+  }
+
+  textureInfo() {
+    return {
+      active: !!this.texture,
+      version: this.textureVersion,
+      name: this.textureName,
+      built: !!this.body,
+      key: this._artKey,
+    };
   }
 
   /* ── 배치 ───────────────────────────────────────── */
@@ -667,6 +739,13 @@ export class Slime {
       ctx.scale(sq, sq);
       ctx.translate(-cx, -cy);
       ctx.drawImage(this.body.canvas, cx - S / 2, cy - S / 2, S, S);
+      /* v1.5.0 커스텀 사진 무늬 — 젤 몸통 안쪽에 색으로 물든 사진 */
+      if (this.texture) {
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(this.texture, cx - S / 2, cy - S / 2, S, S);
+        ctx.restore();
+      }
     }
     ctx.restore();
 
@@ -844,7 +923,7 @@ export class Slime {
   _ensureArt() {
     const R = this.R;
     if (R < 4 || !this.w) return;
-    const key = `${ART.variant}|${this.theme}|${Math.round(R)}`;
+    const key = `${ART.variant}|${this.theme}|${Math.round(R)}|tex:${this.texture ? this.textureVersion : 'none'}`;
     if (key === this._artKey && this.body) return;
     this._artKey = key;
     const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -1006,11 +1085,277 @@ export class Slime {
     ctx.fill();
     ctx.restore();
 
+    /* ⑧-b 디자인별 표면 디테일 — 수박씨·진주·키위씨·무지개 띠·물결 등 (v1.5.0 2단계) */
+    if (T.deco) this._paintDeco(ctx, c, R, T);
+
     /* ⑨ 미세 그레인 */
     const tile = grainTile({ size: 160, cell: clamp(Math.round(ss * 1.3), 2, 8), seed: 77 + this.theme * 9 });
     grainOver(ctx, tile, P.grain, 'overlay');
 
     ctx.restore();
+  }
+
+  /* 디자인별 표면·내부 디테일 — 젤 몸통 텍스처 안에 한 번만 그린다(정적 캐시) */
+  _paintDeco(ctx, c, R, T) {
+    const rnd = mulberry(3300 + this.theme * 53);
+    const kind = T.deco;
+
+    if (kind === 'seeds') {
+      /* 수박씨 — 살짝 물든 검은 씨앗 + 물방울 반짝임 */
+      for (let i = 0; i < 9; i++) {
+        const a = rnd() * TAU;
+        const d = Math.sqrt(rnd()) * R * 0.74;
+        const x = c + Math.cos(a) * d;
+        const y = c + Math.sin(a) * d * 0.82;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(a + 0.6);
+        ctx.fillStyle = 'rgba(58,40,48,0.62)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, R * 0.055, R * 0.032, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath();
+        ctx.ellipse(-R * 0.012, -R * 0.010, R * 0.014, R * 0.008, 0, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      for (let i = 0; i < 12; i++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.86;
+        ctx.save();
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(c + Math.cos(a) * d, c + Math.sin(a) * d * 0.84, R * (0.008 + rnd() * 0.012), 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (kind === 'clouds') {
+      const puff = (x, y, r, a) => {
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = '#ffffff';
+        for (const [ox, oy, k] of [[-0.55, 0.10, 0.55], [-0.10, -0.18, 0.72], [0.34, 0.02, 0.60], [0.66, 0.18, 0.42]]) {
+          ctx.beginPath();
+          ctx.ellipse(x + ox * r, y + oy * r, r * k, r * k * 0.76, 0, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      };
+      for (let i = 0; i < 4; i++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.52;
+        puff(c + Math.cos(a) * d, c + Math.sin(a) * d * 0.8, R * (0.20 + rnd() * 0.16), 0.42 + rnd() * 0.18);
+      }
+      return;
+    }
+
+    if (kind === 'crystals') {
+      /* 샤베트의 설탕 결정 — 고운 입자와 작은 십자 반짝임 */
+      for (let i = 0; i < 60; i++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.88;
+        const x = c + Math.cos(a) * d, y = c + Math.sin(a) * d * 0.84;
+        ctx.save();
+        ctx.globalAlpha = 0.20 + rnd() * 0.35;
+        ctx.fillStyle = rnd() > 0.7 ? '#ffe3d4' : '#ffffff';
+        ctx.beginPath();
+        ctx.arc(x, y, R * (0.004 + rnd() * 0.010), 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.7;
+        const x = c + Math.cos(a) * d, y = c + Math.sin(a) * d * 0.82;
+        const s = R * 0.03;
+        ctx.save();
+        ctx.globalAlpha = 0.4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1, R * 0.008);
+        ctx.beginPath();
+        ctx.moveTo(x - s, y); ctx.lineTo(x + s, y);
+        ctx.moveTo(x, y - s); ctx.lineTo(x, y + s);
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (kind === 'butter') {
+      /* 버터 크림이 한 번 휘저어진 결 */
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        const x = c + (rnd() - 0.5) * R * 0.9;
+        const y = c + (rnd() - 0.5) * R * 0.7;
+        const r = R * (0.14 + rnd() * 0.16);
+        ctx.globalAlpha = 0.32;
+        ctx.strokeStyle = '#fffdf2';
+        ctx.lineWidth = Math.max(2, R * 0.045);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0.4 + i, Math.PI * 1.35 + i);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (kind === 'pearls') {
+      /* 진주 크런치 — 무지갯빛 구슬이 몸속에 박혀 있다 */
+      const tints = ['#ffffff', '#ffe6f0', '#e6f2ff', '#eafcf5', '#f6ebff'];
+      for (let i = 0; i < 8; i++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.68;
+        const x = c + Math.cos(a) * d, y = c + Math.sin(a) * d * 0.82;
+        const r = R * (0.055 + rnd() * 0.045);
+        const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.38, r * 0.06, x, y, r * 1.05);
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.45, tints[i % tints.length]);
+        g.addColorStop(0.82, '#e8dcef');
+        g.addColorStop(1, 'rgba(200,180,215,0.85)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = Math.max(0.8, R * 0.008);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.beginPath();
+        ctx.arc(x - r * 0.30, y - r * 0.34, r * 0.22, 0, TAU);
+        ctx.fill();
+      }
+      return;
+    }
+
+    if (kind === 'wax') {
+      /* 왁뿌 — 반투명 납 덩어리의 흰 결 + 잔 균열 */
+      ctx.save();
+      ctx.globalAlpha = 0.30;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 5; i++) {
+        const y0 = c + (rnd() - 0.5) * R * 0.9;
+        ctx.lineWidth = R * (0.03 + rnd() * 0.03);
+        ctx.beginPath();
+        ctx.moveTo(c - R * 0.7, y0);
+        ctx.bezierCurveTo(c - R * 0.2, y0 - R * 0.16, c + R * 0.2, y0 + R * 0.14, c + R * 0.72, y0 - R * 0.05);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.24;
+      ctx.strokeStyle = 'rgba(126,196,178,0.9)';
+      ctx.lineWidth = Math.max(1, R * 0.010);
+      for (let i = 0; i < 6; i++) {
+        const x = c + (rnd() - 0.5) * R * 1.1;
+        const y = c + (rnd() - 0.6) * R * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + R * (0.08 + rnd() * 0.10), y + R * (rnd() - 0.5) * 0.10);
+        ctx.lineTo(x + R * (0.16 + rnd() * 0.10), y + R * (rnd() - 0.5) * 0.16);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (kind === 'rainbow') {
+      /* 무지개 — 몸통을 가로지르는 파스텔 색 띠 */
+      const cols = ['#ffc9dc', '#ffe6ac', '#d8f3b8', '#c2e6ff', '#ddcdfb'];
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.translate(c, c);
+      ctx.rotate(-0.5);
+      for (let i = 0; i < cols.length; i++) {
+        ctx.globalAlpha = 0.30;
+        ctx.fillStyle = cols[i];
+        const y = -R * 0.95 + i * R * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(-R * 1.2, y);
+        ctx.quadraticCurveTo(0, y + R * 0.12, R * 1.2, y);
+        ctx.lineTo(R * 1.2, y + R * 0.44);
+        ctx.quadraticCurveTo(0, y + R * 0.56, -R * 1.2, y + R * 0.44);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (kind === 'ocean') {
+      /* 바다 — 물결 두 줄, 기포, 작은 조개 */
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const y = c + R * (-0.24 + i * 0.26);
+        ctx.globalAlpha = 0.34;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1.4, R * 0.026);
+        ctx.beginPath();
+        ctx.moveTo(c - R * 0.86, y);
+        for (let x = -0.86; x <= 0.86; x += 0.12) {
+          ctx.lineTo(c + x * R, y + Math.sin(x * 9 + i) * R * 0.028);
+        }
+        ctx.stroke();
+      }
+      for (let i = 0; i < 9; i++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.72;
+        ctx.globalAlpha = 0.32;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(c + Math.cos(a) * d, c + Math.sin(a) * d * 0.8, R * (0.012 + rnd() * 0.020), 0, TAU);
+        ctx.stroke();
+      }
+      // 조개 두 개
+      for (let i = 0; i < 2; i++) {
+        const x = c + (i ? R * 0.34 : -R * 0.38);
+        const y = c + R * (i ? 0.30 : -0.02);
+        ctx.globalAlpha = 0.42;
+        ctx.fillStyle = '#fff3ea';
+        ctx.beginPath();
+        ctx.arc(x, y, R * 0.075, Math.PI, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 0.4;
+        ctx.strokeStyle = '#e8b6a2';
+        ctx.lineWidth = 1;
+        for (let k = 1; k <= 3; k++) {
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + Math.cos(Math.PI + (k / 4) * Math.PI) * R * 0.07,
+            y + Math.sin(Math.PI + (k / 4) * Math.PI) * R * 0.07);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (kind === 'kiwi') {
+      /* 키위 — 중심에서 뻗는 옅은 햇살 결 + 씨앗 고리 */
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.globalAlpha = 0.24;
+      ctx.strokeStyle = '#f0ffd0';
+      ctx.lineWidth = Math.max(1.4, R * 0.028);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * TAU;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * R * 0.16, Math.sin(a) * R * 0.16 * 0.86);
+        ctx.lineTo(Math.cos(a) * R * 0.92, Math.sin(a) * R * 0.92 * 0.86);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = '#3f3a24';
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * TAU + 0.2;
+        const d = R * (0.36 + (i % 3) * 0.12);
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * d, Math.sin(a) * d * 0.86, R * 0.018, R * 0.030, a, 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
   }
 
   _paintSpec(ctx, s) {

@@ -1,7 +1,7 @@
 /* jelly.js — 젤리: 슈퍼에그립 소프트바디 · 눌림/지글지글 흔들림/통통 튐 */
 
 import {
-  closedSpline, softShadow, rgba, mix, clamp, withAlpha,
+  closedSpline, softShadow, rgba, mix, clamp, withAlpha, patternField,
   createLayer, resizeLayer, ellipseGrad, grainTile, grainOver, ART,
 } from '../draw.js';
 import { emit } from './act.js';
@@ -35,6 +35,27 @@ export const JELLY_THEMES = [
   {
     id: 'muscat', name: '샤인머스캣', swatch: 'linear-gradient(150deg,#f6ffe9,#b2e070)',
     t1: '#f6ffe9', t2: '#d8f5ab', t3: '#b2e070', deep: '#82ad46', shine: '#fbfff2', sugar: '#fff', gloss: 1.2,
+  },
+  /* v1.5.0 2단계 — 젤리 새 디자인 4종 (pat = 젤리 속에 박힌 결) */
+  {
+    id: 'mint', name: '민트', swatch: 'linear-gradient(150deg,#eefbf5,#8fd9c0)',
+    t1: '#eefbf5', t2: '#c6f2e3', t3: '#8fd9c0', deep: '#4f9f88', shine: '#f4fffa', sugar: '#fff', gloss: 1.2,
+    pat: 'flecks', patC: '#4a2f22', bg: 'mint',
+  },
+  {
+    id: 'cola', name: '콜라', swatch: 'linear-gradient(150deg,#f7ead9,#6b4326)',
+    t1: '#f7ead9', t2: '#c9a077', t3: '#8a5a34', deep: '#4a2c16', shine: '#fff3e2', sugar: '#fff', gloss: 1.35,
+    pat: 'bubbles', patC: '#ffffff', bg: 'choco',
+  },
+  {
+    id: 'watermelon', name: '수박', swatch: 'linear-gradient(150deg,#ffeff2,#f2607e 62%,#8ecb74)',
+    t1: '#fff0f3', t2: '#ffc4cf', t3: '#f2748f', deep: '#b8385a', shine: '#fff6f8', sugar: '#fff', gloss: 1.25,
+    pat: 'seeds', patC: '#3f2a34', bg: 'watermelon',
+  },
+  {
+    id: 'pineapple', name: '파인애플', swatch: 'linear-gradient(150deg,#fffce6,#f2c94c)',
+    t1: '#fffce8', t2: '#ffefad', t3: '#f2c94c', deep: '#b8942a', shine: '#fffdf2', sugar: '#fff', gloss: 1.25,
+    pat: 'dots', patC: '#ffffff', bg: 'yuzu',
   },
 ];
 
@@ -527,6 +548,12 @@ export class Jelly {
     ctx.fillRect(0, 0, S, S);
 
     /* ③ 아래로 통과한 빛 — 반투명 젤리의 밝은 바닥 */
+    if (T.pat) {
+      patternField(ctx, S, S, {
+        kind: T.pat, color: T.patC || '#ffffff', seed: 2100 + this.theme * 5,
+        alpha: 0.28, density: 0.85,
+      });
+    }
     const bg = ctx.createRadialGradient(c + R * 0.06, c + RY * 0.52, RY * 0.02, c + R * 0.06, c + RY * 0.52, RY * 0.62);
     bg.addColorStop(0, withAlpha(T.shine, 0.55 * P.transmit));
     bg.addColorStop(0.6, withAlpha(T.shine, 0.16 * P.transmit));
