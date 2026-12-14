@@ -17,6 +17,9 @@ export const SPRITE_IDS = {
     'aurora', 'cherry', 'starlight', 'mintchoco', 'blueberry', 'yuzu', 'milktea'],
   slime: ['watermelon', 'cloud', 'sorbet', 'butter', 'pearlcrunch', 'waxbbu', 'ocean', 'kiwi', 'rainbow',
     'mint', 'grape', 'peach', 'soda', 'pearl', 'grapejelly', 'milktea'],
+  /* v1.7.0 — 도파민존 18칸 허브 아이콘 + ASMR 무대 원화 15장 */
+  dopa: ['jump', 'up', 'fly', 'icecream', 'mic', 'ear', 'skin', 'dog', 'sea', 'pond', 'fire',
+    'fidget', 'jellycut', 'popit', 'epopit'],
 };
 
 /* 왁뿌볼 deco 이름 → 원화 파일 이름 (실루엣 이름과 원화 이름이 다른 것만) */
@@ -106,7 +109,7 @@ export function sprite(kind, id) {
 const pending = new Set();
 
 /** 원화를 미리 받아 둔다 — 다 받으면 로드된 장수를 돌려준다 */
-export function preloadSprites(kinds = ['keycap', 'wax', 'slime']) {
+export function preloadSprites(kinds = ['keycap', 'wax', 'slime', 'dopa']) {
   if (typeof document === 'undefined') return Promise.resolve(0);
   const jobs = [];
   for (const kind of kinds) {

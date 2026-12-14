@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.6.4';
+const VERSION = 'v1.7.0';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -36,8 +36,29 @@ const ASSETS = [
   './js/toys/icecream.js',
   './js/toys/thumbs.js',
   './js/toys/choco.js',
+  './js/dopa.js',
+  './js/toys/loop.js',
+  './js/toys/asmr.js',
+  './js/toys/up.js',
+  './js/toys/epopit.js',
+  './js/toys/jellycut.js',
   './js/toys/art.js',
   './js/toys/shape3d.js',
+  './assets/art/dopa/jump.webp',
+  './assets/art/dopa/up.webp',
+  './assets/art/dopa/fly.webp',
+  './assets/art/dopa/icecream.webp',
+  './assets/art/dopa/mic.webp',
+  './assets/art/dopa/ear.webp',
+  './assets/art/dopa/skin.webp',
+  './assets/art/dopa/dog.webp',
+  './assets/art/dopa/sea.webp',
+  './assets/art/dopa/pond.webp',
+  './assets/art/dopa/fire.webp',
+  './assets/art/dopa/fidget.webp',
+  './assets/art/dopa/jellycut.webp',
+  './assets/art/dopa/popit.webp',
+  './assets/art/dopa/epopit.webp',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

@@ -321,6 +321,32 @@ export const store = {
 
   getChocoTrays() { return numOf(this.state.chocoTrays); },
 
+  /* v1.7.0 — 도파민존 공통 기록 (놀이 id별 최고값). 값이 클수록 좋은 놀이만 쓴다. */
+  getBestGame(kind) { return numOf(this.state.best && this.state.best[kind]); },
+
+  setBestGame(kind, value) {
+    const k = String(kind || '');
+    if (!k) return false;
+    const v = Math.max(0, Math.round(Number(value) || 0));
+    if (!this.state.best) this.state.best = {};
+    if (v <= numOf(this.state.best[k])) return false;
+    this.state.best[k] = v;
+    this.save(k);
+    return true;
+  },
+
+  /** 놀이별 플레이 횟수 (판수) — 없으면 0 */
+  getPlays(kind) { return numOf(this.state.plays && this.state.plays[kind]); },
+
+  addPlay(kind, n = 1) {
+    const k = String(kind || '');
+    if (!k) return 0;
+    if (!this.state.plays) this.state.plays = {};
+    this.state.plays[k] = numOf(this.state.plays[k]) + Math.max(1, Math.round(n));
+    this.save(k);
+    return this.state.plays[k];
+  },
+
   addChocoTray(n = 1) {
     this.state.chocoTrays = numOf(this.state.chocoTrays) + Math.max(1, Math.round(n));
     this.save('choco');

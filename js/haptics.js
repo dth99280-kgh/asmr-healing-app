@@ -48,6 +48,9 @@ export const VIB = {
   chocoBounce: 5,
   chocoDone: [9, 24, 12, 24, 16],
 
+  /* 도파민존 — v1.7.0 신규 놀이 (초콜릿 블록 착지) */
+  step: [7, 9, 6],
+
   /* 말랑이 */
   squishPress: [14, 12, 8],
   squishDrag: [5, 10, 5],
@@ -122,6 +125,18 @@ export const VIB_TOY = {
     pick: 'chocoHit', flick: 'chocoHit', crack: 'chocoCrack', break: 'chocoBreak',
     bounce: 'chocoBounce', done: 'chocoDone', newtray: 'chocoDone',
   },
+  /* v1.7.0 — 도파민존 신규 */
+  up: { land: 'step', step: 'step', fall: 'fail' },
+  fly: { flap: 'tap', score: 'clear', crash: 'fail' },
+  epopit: { pop: 'popitPop', tick: 'fidgetTick', clear: 'reward' },
+  jellycut: { slice: 'soapSlice', cup: 'reward' },
+  mic: { rub: 'rub', press: 'press' },
+  ear: { rub: 'rub', pop: 'tap', done: 'success' },
+  skin: { rub: 'rub', press: 'press', done: 'success' },
+  dog: { rub: 'rub', done: 'success' },
+  sea: { ripple: 'tap', spark: 'pop' },
+  pond: { ripple: 'tap', spark: 'pop' },
+  fire: { ripple: 'pop', spark: 'popitPop' },
 };
 
 /** 설정 화면에 보여줄 짧은 안내 — 어떤 상황을 패턴으로 나눴는지 */
@@ -134,6 +149,10 @@ export const VIB_GUIDE = [
   { key: 'sand', label: '모래 관통' },
   { key: 'fidget', label: '피젯보드 10종' },
   { key: 'choco', label: '초코 구슬 깨기' },
+  { key: 'sea', label: '물멍 · 불멍' },
+  { key: 'mic', label: 'ASMR 4종' },
+  { key: 'up', label: '말랑 업 · 플라이' },
+  { key: 'epopit', label: '전자 팝잇 · 젤리 썰기' },
   { key: 'result', label: '성공·실패·보상' },
 ];
 

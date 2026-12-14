@@ -19,6 +19,12 @@ import { SquishyJump } from './game.js';
 import { FidgetBoard, FIDGET_ITEMS } from './toys/fidget.js';
 import { IronPlateIceCream, ICE_PALETTES } from './toys/icecream.js';
 import { ChocoPuzzle } from './toys/choco.js';
+import { HealingLoop, LOOP_KINDS } from './toys/loop.js';
+import { AsmrToy, ASMR_KINDS } from './toys/asmr.js';
+import { MalangUp, MalangFly } from './toys/up.js';
+import { EPopit } from './toys/epopit.js';
+import { JellyCut } from './toys/jellycut.js';
+import { DOPA_TILES, dopaTile, dopaTileHTML, dopaTileCount } from './dopa.js';
 import { designThumb, clearThumbCache } from './toys/thumbs.js';
 import { artPath, preloadSprites, spriteStats } from './toys/art.js';
 import { VIB, VIB_GUIDE, patternFor, makeHaptic, vibrate, normalizePattern, PULSE_MAX, PATTERN_MAX } from './haptics.js';
@@ -73,6 +79,18 @@ const ACTION_WORDS = {
     pick: ['집었다'], flick: ['데굴'], crack: ['아그작'],
     break: ['파삭', '와그작'], bounce: ['또각'], done: ['다 깼다'], newtray: ['새 판'],
   },
+  /* v1.7.0 — 도파민존 신규 12칸 */
+  up: { land: ['딛'], step: ['딛'], fall: ['아래로'] },
+  fly: { flap: ['팔랑'], score: ['통과'], crash: ['아야'] },
+  mic: { press: ['드르륵'], rub: ['드르륵', '사각'] },
+  ear: { press: ['보들'], rub: ['보들', '싹싹'], pop: ['톡'], done: ['다 닦았다'] },
+  skin: { press: ['주르륵'], rub: ['주르륵', '보들'], done: ['촉촉'] },
+  dog: { press: ['복슬'], rub: ['복슬', '쓰담'], done: ['좋아요'] },
+  sea: { ripple: ['철썩'], spark2: ['찍'] },
+  pond: { ripple: ['톡'], spark2: ['톡'] },
+  fire: { ripple: ['타닥'], spark: ['타닥'] },
+  jellycut: { slice: ['사르륵', '사각'], cup: ['한 컵'] },
+  epopit: { pop: ['톡'], tick: ['틱'], clear: ['다 켰다'] },
 };
 
 /* 콤보는 이산 행동에서만 +1 — 늘리기·끌기의 move 샘플로는 오르지 않는다 */
@@ -81,6 +99,8 @@ const COMBO_ACTIONS = new Set([
   'flip', 'popbtn', 'tick', 'zip', 'roll', 'break',
   /* v1.6.2 — 피젯 신규 */
   'tube', 'magnet', 'gear',
+  /* v1.7.0 — 도파민존 신규 */
+  'land', 'flap', 'cup', 'clear',
 ]);
 
 /* 같은 행동이 연달아 올 때 글자가 너무 자주 뜨지 않도록 */
@@ -95,7 +115,12 @@ const FX_GAP = {
   mix: 260,
   /* v1.6.0 4단계 — 초코 구슬 */
   pick: 260, flick: 300, break: 90, bounce: 200, newtray: 420,
+  /* v1.7.0 — 도파민존 신규 */
+  rub: 150, ripple: 180, slice: 110, land: 90, flap: 120, score: 260, cup: 600, clear: 600,
+  spark: 120, spark2: 200, tick: 70, done: 800, press: 160, fall: 600, crash: 600,
 };
+
+/* v1.7.0 — 놀이 종류별 메타 */
 
 function wordFor(type, action, info = {}) {
   const table = ACTION_WORDS[type];
@@ -748,6 +773,65 @@ const GAME_META = {
     name: '초코 구슬', tag: '구슬을 튕겨 초콜릿을 깨요',
     hint: '구슬을 끌어 빠르게 튕겨 초콜릿을 깨보세요', unit: '개', label: '최단',
   },
+  /* ── v1.7.0 도파민존 신규 11종 ───────────────────── */
+  up: {
+    name: '말랑 업', tag: '초콜릿 블록을 딛고 올라가요',
+    hint: '좌우로 끌어 다음 블록에 착지해요', unit: '판', label: '최고', best: 'save', plain: true,
+  },
+  fly: {
+    name: '말랑 플라이', tag: '탭해서 초콜릿 기둥 사이를 날아요',
+    hint: '화면을 탭하면 날아올라요', unit: 'm', label: '최고', best: 'save', plain: true,
+  },
+  mic: {
+    name: '마이크 궁기', tag: '보풀을 손끝으로 긁어요',
+    hint: '보풀 위를 문질러 보세요', unit: '번', label: '긁은 횟수', best: 'none', plain: true,
+  },
+  ear: {
+    name: '귀 청소', tag: '면봉으로 보들보들 닦아요',
+    hint: '면봉을 끌어 귀를 닦아 보세요', unit: '번', label: '닦은 횟수', best: 'none', plain: true,
+  },
+  skin: {
+    name: '스킨케어', tag: '크림을 발라 문질러요',
+    hint: '얼굴에 크림을 문질러 보세요', unit: '번', label: '문지른 횟수', best: 'none', plain: true,
+  },
+  dog: {
+    name: '강아지 케어', tag: '복슬복슬 쓰다듬어요',
+    hint: '강아지를 쓰다듬어 주세요', unit: '번', label: '쓰다듬은 횟수', best: 'none', plain: true,
+  },
+  sea: {
+    name: '바다 물멍', tag: '파도를 바라보며 쉬어요',
+    hint: '화면을 눌러 물결을 만들어 보세요', unit: '', label: '기록', best: 'none', plain: true,
+  },
+  pond: {
+    name: '연못 물멍', tag: '연못 물결을 바라보며',
+    hint: '연못을 눌러 보세요 · 물고기가 놀라요', unit: '', label: '기록', best: 'none', plain: true,
+  },
+  fire: {
+    name: '마시멜로 불멍', tag: '장작불에 마시멜로를 구워요',
+    hint: '불을 눌러 불티를 튀겨 보세요', unit: '', label: '기록', best: 'none', plain: true,
+  },
+  jellycut: {
+    name: '바다 젤리 썰기', tag: '밀어서 얇게 썰어요',
+    hint: '젤리 위를 밀어 얇게 썰어 보세요', unit: '%', label: '최고', best: 'save', plain: true,
+  },
+  epopit: {
+    name: '전자 팝잇', tag: '불 켜진 버블을 톡톡',
+    hint: '버블을 눌러 불을 켜 보세요', unit: '개', label: '최고 판', best: 'save', plain: true,
+  },
+  /* 기존 장난감을 도파민존 무대에서 그대로 쓰는 칸 */
+  jelly: {
+    name: '팔딱 젤리', tag: '탭하면 탱글탱글',
+    hint: '젤리를 꾹 눌러보세요 · 놓으면 통통 튀어요', unit: '번', label: '기록', best: 'none', plain: true,
+  },
+  popit: {
+    name: '팝잇', tag: '톡톡 눌러 뒤집어요',
+    hint: '버블을 톡톡 눌러보세요', unit: '판', label: '기록', best: 'none', plain: true,
+  },
+};
+
+/* 기록 표시 단위 — 저장값은 모두 '클수록 좋은' 정수 */
+const GAME_BEST_UNIT = {
+  up: '판', fly: 'm', jellycut: '컵', epopit: '회',
 };
 
 let gameKind = 'jump';
@@ -767,13 +851,20 @@ function bestText(kind) {
     const b = store.getBestChoco();
     return b > 0 ? `${(b / 10).toFixed(1)}초` : '기록 없음';
   }
-  const b = store.getBestIceRolls();
-  return b > 0 ? `${b}롤` : '기록 없음';
+  if (kind === 'icecream') {
+    const b = store.getBestIceRolls();
+    return b > 0 ? `${b}롤` : '기록 없음';
+  }
+  if (GAME_BEST_UNIT[kind]) {
+    const b = store.getBestGame(kind);
+    return b > 0 ? `${b}${GAME_BEST_UNIT[kind]}` : '';
+  }
+  return '';
 }
 
 function paintGameBest(best) {
   const b = document.getElementById('game-best');
-  if (b) b.textContent = bestText(gameKind);
+  if (b) b.textContent = bestText(gameKind) || '기록 없음';
   const homeBest = document.getElementById('home-jump-best');
   if (homeBest) {
     const bj = store.getBestJump();
@@ -799,9 +890,9 @@ function paintGameHead(kind) {
   const hint = document.getElementById('game-hint');
   if (hint) hint.textContent = meta.hint;
   const bestWrap = document.getElementById('game-best-wrap');
-  if (bestWrap) bestWrap.hidden = false;
+  if (bestWrap) bestWrap.hidden = meta.best === 'none';
   const reset = document.getElementById('game-reset');
-  if (reset) reset.hidden = false;
+  if (reset) reset.hidden = !!meta.plain;
   const hearts = document.getElementById('game-hearts');
   if (hearts) hearts.hidden = kind !== 'jump';
   const combo = document.getElementById('game-combo');
@@ -810,6 +901,9 @@ function paintGameHead(kind) {
 }
 
 function paintGameHud(h = {}) {
+  const hud = document.getElementById('game-hud');
+  const metaPlain = !!(GAME_META[gameKind] && GAME_META[gameKind].plain);
+  if (hud) hud.hidden = h.plain === undefined ? metaPlain : !!h.plain;
   const sc = document.getElementById('game-score');
   if (sc) sc.textContent = String(h.score == null ? 0 : h.score);
   const unit = document.getElementById('game-unit');
@@ -845,6 +939,10 @@ function paintGameHud(h = {}) {
     let txt = '';
     if (h.kind === 'icecream') txt = `${h.pct || 0}% 긁음 · ${h.completed || 0}판 완료`;
     else if (h.kind === 'fidget') txt = '기구 10종 · 마음대로 만지기';
+    else if (h.kind === 'asmr' || h.kind === 'loop' || h.kind === 'jellycut') txt = h.meta || '';
+    else if (h.kind === 'up') txt = `이번에 ${h.score || 0}판 오름 · 최고 ${bestText('up') || '기록 없음'}`;
+    else if (h.kind === 'fly') txt = `초콜릿 기둥 ${Math.round((h.score || 0) / 10)}개 통과`;
+    else if (h.kind === 'epopit') txt = h.meta || '';
     else if (h.kind === 'choco') {
       const sec = Number(h.seconds) || 0;
       txt = `${sec.toFixed(1)}초 · 남은 초코 ${h.left == null ? '–' : h.left} · ${h.completed || 0}판 완료`;
@@ -865,18 +963,51 @@ function endRound(result) {
   const isBest = store.setBestJump(result.score);
   const best = store.getBestJump();
   paintGameBest(best);
+  showResultPanel({
+    score: result.score,
+    unit: 'm',
+    best: `${best}m`,
+    combo: result.combo,
+    note: result.reason === 'time' ? '60초를 가득 채웠어요' : '괜찮아요, 벌칙은 없어요',
+    isBest: isBest && result.score > 0,
+  });
+}
+
+/* v1.7.0 — 한 판 결과 패널 (점프·말랑 업·말랑 플라이가 같이 쓴다) */
+function showResultPanel({ score = 0, unit = '', best = '', combo = 0, note = '', isBest = false } = {}) {
   const panel = document.getElementById('game-result');
-  if (!panel) return;
+  if (!panel) return null;
   const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
-  set('gr-score', String(result.score));
-  set('gr-best', `${best}m`);
-  set('gr-combo', String(result.combo));
-  set('gr-note', result.reason === 'time' ? '60초를 가득 채웠어요' : '괜찮아요, 벌칙은 없어요');
+  set('gr-score', String(score));
+  const su = document.querySelector('#game-result .gr-score span');
+  if (su) su.textContent = unit;
+  set('gr-best', best);
+  set('gr-combo', String(combo));
+  set('gr-note', note);
   const nw = document.getElementById('gr-new');
-  if (nw) nw.hidden = !(isBest && result.score > 0);
+  if (nw) nw.hidden = !isBest;
   panel.classList.add('is-on');
   panel.setAttribute('aria-hidden', 'false');
-  haptic(isBest && result.score > 0 ? 'success' : 'reward');
+  haptic(isBest ? 'success' : 'reward');
+  return panel;
+}
+
+/* v1.7.0 — 판이 끝나는 놀이(말랑 업·말랑 플라이)의 기록 저장 + 결과 */
+function finishGameRound(kind, r = {}) {
+  const score = Math.max(0, Math.round(Number(r.score) || 0));
+  const isBest = score > 0 && store.setBestGame(kind, score);
+  const best = store.getBestGame(kind);
+  const meta = GAME_META[kind] || {};
+  const unit = GAME_BEST_UNIT[kind] || meta.unit || '';
+  paintGameBest(best);
+  paintGameHud({ score, unit: meta.unit, combo: 0, hearts: null, kind, plain: true });
+  showResultPanel({
+    score, unit: meta.unit,
+    best: best > 0 ? `${best}${unit}` : '기록 없음',
+    combo: 0,
+    note: kind === 'up' ? '블록을 딛고 올라간 만큼 점수예요' : '기둥 사이를 지나간 거리예요',
+    isBest: isBest && score > 0,
+  });
 }
 
 /* ── 말랑이 점프 (기존 v1.3.8 그대로) ─────────────── */
@@ -955,7 +1086,151 @@ function startGame(kind = 'jump') {
   if (kind === 'fidget') return startFidget();
   if (kind === 'icecream') return startIceCream();
   if (kind === 'choco') return startChoco();
+  if (kind === 'up') return startUp();
+  if (kind === 'fly') return startFly();
+  if (kind === 'mic' || kind === 'ear' || kind === 'skin' || kind === 'dog') return startAsmr(kind);
+  if (kind === 'sea' || kind === 'pond' || kind === 'fire') return startHealing(kind);
+  if (kind === 'epopit') return startEPopit();
+  if (kind === 'jellycut') return startJellyCut();
+  if (kind === 'jelly' || kind === 'popit') return startToyInZone(kind);
   return startRound();
+}
+
+/* ── v1.7.0 도파민존 신규 놀이들 ──────────────────── */
+function startUp() {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = 'up';
+  paintGameHead('up');
+  gameToy = new MalangUp({
+    audio,
+    haptic: toyHaptic('up'),
+    onAction: (kind, info) => reportAction(gameToy, kind, info),
+    onHud: (h) => paintGameHud(h),
+    onEnd: (r) => finishGameRound('up', r),
+  });
+  resizeGameCanvas();
+  store.addPlay('up');
+  paintGameHud({ score: 0, unit: '판', combo: 0, hearts: null, kind: 'up', plain: true });
+  return gameToy;
+}
+
+function startFly() {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = 'fly';
+  paintGameHead('fly');
+  gameToy = new MalangFly({
+    audio,
+    haptic: toyHaptic('fly'),
+    onAction: (kind, info) => reportAction(gameToy, kind, info),
+    onHud: (h) => paintGameHud(h),
+    onEnd: (r) => finishGameRound('fly', r),
+  });
+  resizeGameCanvas();
+  store.addPlay('fly');
+  paintGameHud({ score: 0, unit: 'm', combo: 0, hearts: null, kind: 'fly', plain: true });
+  return gameToy;
+}
+
+function startAsmr(kind) {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = kind;
+  paintGameHead(kind);
+  const meta = ASMR_KINDS[kind];
+  gameToy = new AsmrToy({
+    kind,
+    audio,
+    haptic: toyHaptic(kind),
+    onAction: (a, info) => reportAction(gameToy, a, info),
+    onHud: (h) => paintGameHud({ ...h, meta: h.kind === 'asmr' ? meta.hint : (h.meta || '') }),
+  });
+  resizeGameCanvas();
+  store.addPlay(kind);
+  paintGameHud({ kind: 'asmr', score: 0, unit: '번', combo: 0, hearts: null, meta: meta.hint, plain: true });
+  return gameToy;
+}
+
+function startHealing(kind) {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = kind;
+  paintGameHead(kind);
+  const meta = LOOP_KINDS[kind];
+  gameToy = new HealingLoop({
+    kind,
+    audio,
+    haptic: toyHaptic(kind),
+    onAction: (a, info) => reportAction(gameToy, a, info),
+    onHud: (h) => paintGameHud({ ...h, kind: 'loop', meta: meta.meta }),
+  });
+  resizeGameCanvas();
+  store.addPlay(kind);
+  paintGameHud({ kind: 'loop', plain: true, meta: meta.meta, unit: '' });
+  return gameToy;
+}
+
+function startEPopit() {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = 'epopit';
+  paintGameHead('epopit');
+  gameToy = new EPopit({
+    audio,
+    haptic: toyHaptic('epopit'),
+    onAction: (a, info) => reportAction(gameToy, a, info),
+    onHud: (h) => paintGameHud(h),
+    onDone: (r) => {
+      store.addPlay('epopit');
+      if (r && r.boards > store.getBestGame('epopit')) store.setBestGame('epopit', r.boards);
+      paintGameBest();
+    },
+  });
+  resizeGameCanvas();
+  paintGameHud({ kind: 'epopit', score: 0, unit: '개', combo: 0, hearts: null, meta: '', plain: true });
+  return gameToy;
+}
+
+function startJellyCut() {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = 'jellycut';
+  paintGameHead('jellycut');
+  gameToy = new JellyCut({
+    audio,
+    haptic: toyHaptic('jellycut'),
+    onAction: (a, info) => reportAction(gameToy, a, info),
+    onHud: (h) => paintGameHud(h),
+    onDone: (r) => {
+      store.addPlay('jellycut');
+      if (r && r.cups > store.getBestGame('jellycut')) store.setBestGame('jellycut', r.cups);
+      paintGameBest();
+    },
+  });
+  resizeGameCanvas();
+  paintGameHud({ kind: 'jellycut', score: 0, unit: '%', combo: 0, hearts: null, meta: '0% 썰었어요 · 컵 0개', plain: true });
+  return gameToy;
+}
+
+/* 팔딱 젤리 · 팝잇 — 기존 장난감 구현을 도파민존 무대에서 그대로 쓴다 */
+function startToyInZone(kind) {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = kind;
+  paintGameHead(kind);
+  const toy = createToy(kind, {
+    audio,
+    haptic: toyHaptic(kind),
+    theme: 0,
+    onAction: (a, info) => reportAction(gameToy, a, info),
+  });
+  if (!toy) return startRound();
+  gameToy = toy;
+  gameToy._zone = true;
+  resizeGameCanvas();
+  paintGameHud({ score: 0, unit: GAME_META[kind] ? GAME_META[kind].unit : '', combo: 0, hearts: null, kind });
+  return gameToy;
 }
 
 /* ── 초코 구슬 (v1.6.0 4단계) ──────────────────────── */
@@ -984,9 +1259,16 @@ function startChoco() {
 function resetGame() {
   if (!gameToy) return false;
   if (gameKind === 'jump') { startRound(); return true; }
+  if (gameKind === 'up') { startUp(); return true; }
+  if (gameKind === 'fly') { startFly(); return true; }
+  if (GAME_META[gameKind] && GAME_META[gameKind].plain) { startGame(gameKind); return true; }
   gameToy.reset();
-  paintGameHud({ score: 0, unit: GAME_META[gameKind].unit, combo: 0, hearts: null, kind: gameKind,
-    ...(gameKind === 'choco' ? { seconds: 0, left: gameToy.left || 0, completed: 0 } : {}) });
+  if (GAME_META[gameKind] && GAME_META[gameKind].unit === '') {
+    paintGameHud({ kind: gameKind, plain: true, meta: GAME_META[gameKind].hint });
+  } else {
+    paintGameHud({ score: 0, unit: GAME_META[gameKind] ? GAME_META[gameKind].unit : '', combo: 0, hearts: null, kind: gameKind,
+      ...(gameKind === 'choco' ? { seconds: 0, left: gameToy.left || 0, completed: 0 } : {}) });
+  }
   audio.uiPop();
   haptic('soft');
   toast('새로 준비했어요', 1200);
@@ -1005,38 +1287,41 @@ function resizeGameCanvas() {
   gameToy.resize(gameW, gameH);
 }
 
-/* ── 허브 ─────────────────────────────────────────── */
+/* ── 허브 — 레퍼런스처럼 4열 그리드, 칸은 데이터(DOPA_TILES)가 정한다 ── */
+function hubBest(kind) {
+  const b = bestText(kind);
+  return b === '기록 없음' ? '' : b.replace('기록 없음', '');
+}
 function paintHub() {
   const host = document.getElementById('dopa-list');
   if (!host) return;
-  const cards = [
-    {
-      id: 'jump', name: '말랑이 점프', desc: '탭해서 폴짝 · 60초 한 판',
-      art: '<i class="di-ball"></i><i class="di-blob b1"></i><i class="di-blob b2"></i>',
-    },
-    {
-      id: 'fidget', name: '피젯보드', desc: '스위치 · 팝튜브 · 스팽글 · 자석 볼 · 스프링 등 10종',
-      art: '<i class="di-sw"></i><i class="di-dial"></i><i class="di-zip"></i>',
-    },
-    {
-      id: 'icecream', name: '철판 아이스크림', desc: '밀어서 말린 롤로 긁어 모아요',
-      art: '<i class="di-plate"></i><i class="di-roll r1"></i><i class="di-roll r2"></i>',
-    },
-    {
-      id: 'choco', name: '초코 구슬', desc: '구슬을 튕겨 초콜릿 판을 다 깨요',
-      art: '<i class="di-choco"></i><i class="di-choco c2"></i><i class="di-marble"></i>',
-    },
-  ];
-  host.innerHTML = cards.map((c) => `
-    <button class="dopa-item" data-dopa="${c.id}" aria-label="${c.name} 시작">
-      <span class="di-art" aria-hidden="true">${c.art}</span>
-      <span class="di-info">
-        <b class="di-name">${c.name}</b>
-        <small class="di-desc">${c.desc}</small>
-        <em class="di-best" data-hub-best="${c.id}">${bestText(c.id)}</em>
-      </span>
-      <span class="di-go" aria-hidden="true">▶</span>
-    </button>`).join('');
+  host.innerHTML = DOPA_TILES.map((t) => dopaTileHTML(t, { best: hubBest(t.id) })).join('');
+  host.dataset.count = String(DOPA_TILES.length);
+  // 원화가 없는 칸은 CSS 그라데이션 원이 대신한다 (빈 칸이 생기지 않게)
+  host.querySelectorAll('.dopa-tile img').forEach((img) => {
+    img.addEventListener('error', () => { img.remove(); });
+  });
+  // 18칸(4열) 마지막 줄의 남는 두 칸은 '장난감 요청'이 채운다
+  host.insertAdjacentHTML('beforeend',
+    `<button class="dopa-req" data-rq-open="1" type="button" aria-label="갖고 싶은 장난감 요청하기">
+      <span class="dr-plus" aria-hidden="true">＋</span>
+      <span class="dr-text">장난감 요청</span>
+    </button>`);
+}
+
+/** 허브 칸 하나를 연다 — 놀이는 도파민존 무대에서, 장난감은 플레이 화면에서 */
+function openDopaTile(id) {
+  const tile = dopaTile(id);
+  if (!tile) return false;
+  audio.unlock();
+  if (tile.kind === 'toy' && tile.toy) {
+    /* history.back()을 부르면 비동기 popstate가 방금 연 플레이 화면까지 닫아 버린다 */
+    closeGame({ fromHistory: true });
+    const ok = openToy(tile.toy);
+    if (!ok) toast('장난감을 여는 데 문제가 있었어요', 1600);
+    return ok;
+  }
+  return openGame(id, { fromHub: true });
 }
 
 function showHub() {
@@ -1055,7 +1340,7 @@ function showHub() {
   const name = document.getElementById('game-name');
   const tag = document.getElementById('game-tag');
   if (name) name.textContent = '도파민존';
-  if (tag) tag.textContent = '놀이 모음 · 4종';
+  if (tag) tag.textContent = `놀이 ${dopaTileCount()}가지`;
   paintHub();
   manageLoop();
 }
@@ -1612,6 +1897,7 @@ function tick(t) {
   if (gameOpen && gameToy && gameCtx) {
     const d0 = performance.now();
     gameCtx.clearRect(0, 0, gameW, gameH);
+    if (gameToy._zone) drawStage(gameCtx, gameW, gameH, { variant: ART.variant, backdrop: 'pastel' });
     gameToy.update(dt);
     gameToy.draw(gameCtx);
     const dm = performance.now() - d0;
@@ -2257,7 +2543,7 @@ function closeModal() {
 
 /* ── 전역 클릭 위임 ───────────────────────────────────── */
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-quick],[data-tab],[data-toytab],[data-layout],[data-design-open],[data-design-close],[data-game],[data-game-close],[data-game-restart],[data-game-reset],[data-dopa],[data-dopa-open],[data-custom-open],[data-cs-toy],[data-cs-color],[data-cs-sound],[data-cs-photo-clear],[data-cs-preset],[data-cs-del],[data-rq-del],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill,.game-card,.dopa-card,.dopa-item,.ds-close,.panel-mini,.focus-exit');
+  const el = e.target.closest('[data-open],[data-locked],[data-goto],[data-action],[data-theme],[data-switch],[data-toggle],[data-quick],[data-tab],[data-toytab],[data-layout],[data-design-open],[data-design-close],[data-game],[data-game-close],[data-game-restart],[data-game-reset],[data-dopa],[data-dopa-open],[data-rq-open],[data-custom-open],[data-cs-toy],[data-cs-color],[data-cs-sound],[data-cs-photo-clear],[data-cs-preset],[data-cs-del],[data-rq-del],.icon-btn,.btn,.tab,.quick,.toy-card,.dex,.fav-card,.rec-card,.mini-card,.fav-pill,.game-card,.dopa-card,.dopa-item,.ds-close,.panel-mini,.focus-exit');
   if (!el) return;
   const id = el.id;
 
@@ -2271,11 +2557,12 @@ document.addEventListener('click', (e) => {
   if (el.dataset.csDel) { deleteCustomPreset(el.dataset.csDel); return; }
   if (el.dataset.quick) { toggleSetting(el.dataset.quick); return; }
   if ('dopaOpen' in el.dataset) { openDopamine(); return; }
-  if (el.dataset.dopa) { openGame(el.dataset.dopa, { fromHub: true }); return; }
+  if ('rqOpen' in el.dataset) { openRequestSheet(); return; }
+  if (el.dataset.dopa) { openDopaTile(el.dataset.dopa); return; }
   if ('gameReset' in el.dataset) { resetGame(); return; }
   if ('game' in el.dataset) { openGame(el.dataset.game || 'jump'); return; }
   if ('gameClose' in el.dataset) { closeGame(); return; }
-  if ('gameRestart' in el.dataset) { startRound(); return; }
+  if ('gameRestart' in el.dataset) { startGame(gameKind); return; }
   if ('designOpen' in el.dataset) { openDesignSheet(); return; }
   if ('designClose' in el.dataset) { closeDesignSheet(); return; }
   if (id === 'design-back') { closeDesignSheet(); return; }
@@ -2509,7 +2796,7 @@ function boot() {
   });
   window.__ASMR = {
     ready: true,
-    version: '1.6.4',
+    version: '1.7.0',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -2674,16 +2961,40 @@ function boot() {
     openGame: (kind, opts) => openGame(kind || 'jump', opts || {}),
     openDopamine: () => openDopamine(),
     gameBack: () => { gameBack(); return { open: gameOpen, hub: hubOpen }; },
-    hub: () => ({
-      open: hubOpen,
-      cards: [...document.querySelectorAll('#dopa-list .dopa-item')].map((b) => ({
-        id: b.dataset.dopa,
-        name: (b.querySelector('.di-name') || {}).textContent || '',
-        desc: (b.querySelector('.di-desc') || {}).textContent || '',
-        best: (b.querySelector('[data-hub-best]') || {}).textContent || '',
-        visible: !b.closest('[hidden]'),
-      })),
-    }),
+    hub: () => {
+      const grid = document.getElementById('dopa-list');
+      const tiles = [...document.querySelectorAll('#dopa-list .dopa-tile')];
+      const cs = grid ? getComputedStyle(grid) : null;
+      return {
+        open: hubOpen,
+        count: tiles.length,
+        cols: cs ? cs.gridTemplateColumns.split(' ').filter(Boolean).length : 0,
+        display: cs ? cs.display : '',
+        cards: tiles.map((b) => ({
+          id: b.dataset.dopa,
+          name: (b.querySelector('.dt-name') || {}).textContent || '',
+          desc: (b.querySelector('.dt-best') || {}).textContent || '',
+          best: (b.querySelector('[data-hub-best]') || {}).textContent || '',
+          art: !!(b.querySelector('img') && b.querySelector('img').complete && b.querySelector('img').naturalWidth),
+          visible: !b.closest('[hidden]'),
+          w: Math.round(b.getBoundingClientRect().width),
+        })),
+        ids: tiles.map((b) => b.dataset.dopa),
+        request: !!document.querySelector('#dopa-list .dopa-req'),
+      };
+    },
+    openTile: (id) => openDopaTile(id),
+    dopaTiles: () => DOPA_TILES.map((t) => ({ ...t, art: t.art ? t.art.slice() : null })),
+    loopDebug: () => (gameToy && gameToy.type && LOOP_KINDS[gameToy.type] ? gameToy.debug() : null),
+    asmr: () => (gameToy && ASMR_KINDS[gameToy.type] ? gameToy.debug() : null),
+    up: () => (gameToy && gameToy.type === 'up' ? gameToy.debug() : null),
+    upFail: () => (gameToy && gameToy.type === 'up' && gameToy.forceFall ? gameToy.forceFall() : null),
+    fly: () => (gameToy && gameToy.type === 'fly' ? gameToy.debug() : null),
+    epopit: () => (gameToy && gameToy.type === 'epopit' ? gameToy.debug() : null),
+    jellycut: () => (gameToy && gameToy.type === 'jellycut' ? gameToy.debug() : null),
+    gameToy: () => (gameToy ? { type: gameToy.type, debug: gameToy.debug ? gameToy.debug() : null } : null),
+    bestGame: (kind) => store.getBestGame(kind),
+    plays: () => JSON.parse(JSON.stringify(store.state.plays || {})),
     gameKind: () => gameKind,
     gameFromHub: () => gameFromHub,
     setGame: (kind) => { openGame(kind, { fromHub: !!(document.getElementById('dopa-hub') && !document.getElementById('dopa-hub').hidden) }); return gameKind; },

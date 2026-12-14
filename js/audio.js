@@ -1662,6 +1662,507 @@ export class AudioEngine {
   }
 
   /* ══════════════════════════════════════════════════════
+     v1.7.0 — 도파민존 힐링 루프 3종 (바다·연못·불멍)
+     손대지 않아도 들리는 아주 작은 소리 + 누를 때의 반응.
+     ══════════════════════════════════════════════════════ */
+  /** 파도가 밀려와 부서지는 소리 — 낮게 깔리는 노이즈 + 물러나는 숨 */
+  seaSplash(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.6, Number(power) || 1));
+    const n = this._noiseSrc(t, 0.7);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1100 * P, t);
+    lp.frequency.exponentialRampToValueAtTime(420, t + 0.65);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16 * P, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.68);
+    n.connect(lp); lp.connect(g); g.connect(this.bus); g.connect(this.revSend);
+    // 밀려오는 물의 낮은 몸통
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(180, t);
+    o.frequency.exponentialRampToValueAtTime(96, t + 0.5);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.06 * P, t + 0.06);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+    o.connect(og); og.connect(this.bus);
+    o.start(t); o.stop(t + 0.58);
+  }
+
+  /** 연못에 물방울이 톡 — 짧고 동그란 음이 아래로 떨어진다 */
+  pondPlop(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.6, Number(power) || 1));
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(760, t);
+    o.frequency.exponentialRampToValueAtTime(210, t + 0.11);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.13 * P, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + 0.18);
+    const n = this._noiseSrc(t, 0.06);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 1.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.05 * P, t + 0.004);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    n.connect(bp); bp.connect(ng); ng.connect(this.bus);
+  }
+
+  /** 물속에서 올라오는 작은 방울 */
+  pondBubble(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.4, Number(power) || 1));
+    for (let i = 0; i < 2; i++) {
+      const st = t + i * 0.07;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(280 + i * 120, st);
+      o.frequency.exponentialRampToValueAtTime(620 + i * 160, st + 0.08);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.06 * P, st + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.1);
+      o.connect(g); g.connect(this.bus);
+      o.start(st); o.stop(st + 0.12);
+    }
+  }
+
+  /** 장작이 타닥 — 불규칙한 짧은 틱 세 개 */
+  fireCrackle(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.6, Number(power) || 1));
+    const r = (a, b) => a + Math.random() * (b - a);
+    for (let i = 0; i < 3; i++) {
+      const st = t + r(0, 0.11);
+      const n = this._noiseSrc(st, 0.05);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = r(1200, 3200); bp.Q.value = r(2, 6);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.09 * P * r(0.5, 1), st + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + r(0.015, 0.04));
+      n.connect(bp); bp.connect(g); g.connect(this.bus);
+    }
+  }
+
+  /** 불티가 튀는 아주 짧은 고음 */
+  fireSpark(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.4, Number(power) || 1));
+    const n = this._noiseSrc(t, 0.03);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 3000;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.07 * P, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+    n.connect(hp); hp.connect(g); g.connect(this.bus);
+  }
+
+  /* ══════════════════════════════════════════════════════
+     v1.7.0 — 도파민존 ASMR 4종 (마이크 · 귀 · 스킨 · 강아지)
+     ══════════════════════════════════════════════════════ */
+  /** 마이크 보풀을 긁는 드르륵 — 중고역 노이즈를 살짝 흔든다 */
+  micScratch(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.6, Number(power) || 1));
+    const dur = 0.10 + Math.random() * 0.06;
+    const n = this._noiseSrc(t, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1700 + Math.random() * 700, t);
+    bp.frequency.linearRampToValueAtTime(2300 + Math.random() * 900, t + dur);
+    bp.Q.value = 1.1;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 700;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.065 * P, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(hp); hp.connect(g); g.connect(this.bus);
+  }
+
+  /** 귀를 면봉으로 보들보들 — 낮게 깔리는 부드러운 노이즈 */
+  earRub(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.6, Number(power) || 1));
+    const dur = 0.13 + Math.random() * 0.05;
+    const n = this._noiseSrc(t, dur);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 900 + Math.random() * 340;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 620; bp.Q.value = 0.9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.075 * P, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(lp); lp.connect(bp); bp.connect(g); g.connect(this.bus);
+  }
+
+  /** 귀지가 떨어지는 아주 작은 톡 */
+  earPop(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.4, Number(power) || 1));
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(560, t);
+    o.frequency.exponentialRampToValueAtTime(280, t + 0.05);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.06 * P, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    o.connect(g); g.connect(this.bus);
+    o.start(t); o.stop(t + 0.08);
+  }
+
+  /** 크림이 미끌미끌 — 젖은 문지름 */
+  skinRub(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.6, Number(power) || 1));
+    const dur = 0.14 + Math.random() * 0.06;
+    const n = this._noiseSrc(t, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(950 + Math.random() * 250, t);
+    bp.frequency.linearRampToValueAtTime(1500 + Math.random() * 300, t + dur);
+    bp.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.07 * P, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(g); g.connect(this.bus);
+    // 미끄러지는 얇은 고음
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(1500 + Math.random() * 400, t);
+    o.frequency.linearRampToValueAtTime(2100 + Math.random() * 400, t + dur);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.012 * P, t + 0.02);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(og); og.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  /** 강아지 털을 쓰다듬는 복슬복슬 */
+  dogPet(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.6, Number(power) || 1));
+    const dur = 0.12 + Math.random() * 0.06;
+    const n = this._noiseSrc(t, dur);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 700 + Math.random() * 380;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.08 * P, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(lp); lp.connect(g); g.connect(this.bus);
+    // 기분 좋은 낮은 숨소리
+    if (Math.random() > 0.72) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(220, t + 0.02);
+      o.frequency.exponentialRampToValueAtTime(180, t + 0.18);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, t + 0.02);
+      og.gain.exponentialRampToValueAtTime(0.035 * P, t + 0.06);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      o.connect(og); og.connect(this.bus);
+      o.start(t + 0.02); o.stop(t + 0.24);
+    }
+  }
+
+  /** 강아지가 아주 좋아할 때 — 올라가는 세 음 */
+  dogHappy() {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    [440, 554.37, 659.25].forEach((f, i) => {
+      const st = t + i * 0.11;
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.075, st + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.34);
+      o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+      o.start(st); o.stop(st + 0.36);
+    });
+  }
+
+  /** ASMR 한 판 끝 — 맑은 두 음 */
+  asmrDone() {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    [783.99, 1046.5].forEach((f, i) => {
+      const st = t + i * 0.12;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.08, st + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.45);
+      o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+      o.start(st); o.stop(st + 0.48);
+    });
+  }
+
+  /* ══════════════════════════════════════════════════════
+     v1.7.0 — 도파민존 미니게임 (말랑 업 · 말랑 플라이)
+     ══════════════════════════════════════════════════════ */
+  /** 초콜릿 블록에 착지 — 층이 높을수록 음이 올라간다 */
+  upStep(n = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const f = 300 + Math.min(24, Math.max(0, Number(n) || 0)) * 26;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * 1.6, t + 0.09);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.10, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + 0.18);
+    const nz = this._noiseSrc(t, 0.05);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 1.2;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.04, t + 0.004);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    nz.connect(bp); bp.connect(ng); ng.connect(this.bus);
+  }
+
+  /** 같은 블록에서 다시 튀는 가벼운 퐁 */
+  upBounce(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.4, Number(power) || 1));
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(420, t);
+    o.frequency.exponentialRampToValueAtTime(620, t + 0.07);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.055 * P, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    o.connect(g); g.connect(this.bus);
+    o.start(t); o.stop(t + 0.12);
+  }
+
+  /** 아래로 떨어져 한 판 끝 — 내려가는 두 음 */
+  upFall() {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    [0, 1].forEach((i) => {
+      const st = t + i * 0.12;
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(i ? 330 : 440, st);
+      o.frequency.exponentialRampToValueAtTime(i ? 180 : 260, st + 0.24);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.085, st + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.32);
+      o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+      o.start(st); o.stop(st + 0.36);
+    });
+  }
+
+  /** 날개짓 — 짧게 부풀었다 사라지는 바람 */
+  flyFlap(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.4, Number(power) || 1));
+    const n = this._noiseSrc(t, 0.13);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(600, t);
+    bp.frequency.exponentialRampToValueAtTime(1500, t + 0.1);
+    bp.Q.value = 0.9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.075 * P, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    n.connect(bp); bp.connect(g); g.connect(this.bus);
+  }
+
+  /** 기둥 사이 통과 — 밝은 한 음 */
+  flyScore(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.4, Number(power) || 1));
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(880, t);
+    o.frequency.exponentialRampToValueAtTime(1180, t + 0.07);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.075 * P, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + 0.22);
+  }
+
+  /** 부딪혀 한 판 끝 */
+  flyCrash() {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const n = this._noiseSrc(t, 0.22);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 900;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.11, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    n.connect(lp); lp.connect(g); g.connect(this.bus);
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(300, t);
+    o.frequency.exponentialRampToValueAtTime(150, t + 0.2);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.08, t + 0.02);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+    o.connect(og); og.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + 0.28);
+  }
+
+  /* ══════════════════════════════════════════════════════
+     v1.7.0 — 전자 팝잇 · 바다 젤리 썰기
+     ══════════════════════════════════════════════════════ */
+  /** 전자 팝잇 — 버블마다 다른 음 (도·레·미… 7음) */
+  epopBeep(pitch = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 987.77, 1174.66];
+    const f = scale[Math.max(0, Math.min(scale.length - 1, Math.round(pitch) - 1))];
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(f, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.085, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + 0.28);
+    // 버튼 느낌의 아주 짧은 클릭
+    const n = this._noiseSrc(t, 0.02);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 2500;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.03, t + 0.002);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
+    n.connect(hp); hp.connect(ng); ng.connect(this.bus);
+  }
+
+  /** 이미 켜진 버블 — 아주 작은 틱 */
+  epopTick(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.2, Number(power) || 1));
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.value = 1200;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.02 * P, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    o.connect(g); g.connect(this.bus);
+    o.start(t); o.stop(t + 0.04);
+  }
+
+  /** 한 판 완성 — 올라가는 네 음 */
+  epopClear() {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      const st = t + i * 0.085;
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.075, st + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.34);
+      o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+      o.start(st); o.stop(st + 0.36);
+    });
+  }
+
+  /** 젤리를 주걱으로 미는 축축한 사르륵 */
+  jellySlice(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.3, Math.min(1.6, Number(power) || 1));
+    const dur = 0.09 + Math.random() * 0.05;
+    const n = this._noiseSrc(t, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(900 + Math.random() * 400, t);
+    bp.frequency.linearRampToValueAtTime(1500 + Math.random() * 600, t + dur);
+    bp.Q.value = 1.8;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 4200;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.10 * P, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(lp); lp.connect(g); g.connect(this.bus);
+    // 젤리가 밀리는 축축한 몸통
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(300 + Math.random() * 90, t);
+    o.frequency.exponentialRampToValueAtTime(190, t + dur);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.03 * P, t + 0.012);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(og); og.connect(this.bus);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  /** 한 컵 완성 — 컵이 놓이는 맑은 두 음 */
+  jellyCup() {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    [659.25, 880].forEach((f, i) => {
+      const st = t + i * 0.1;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.08, st + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.4);
+      o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+      o.start(st); o.stop(st + 0.42);
+    });
+  }
+
+  /* ══════════════════════════════════════════════════════
      v1.5.0 — 나만의 커스텀 소리 3종
      말랑  : 부드러운 저음 쫀득 (사인 몸통 + 낮게 깔리는 노이즈)
      크런치: 바삭한 고주파 입자 (짧은 노이즈 알갱이 여러 개)
