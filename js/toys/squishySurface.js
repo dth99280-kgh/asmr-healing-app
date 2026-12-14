@@ -27,8 +27,8 @@ function softDot(ctx, x, y, rx, ry, color, rot = 0) {
 function mango(ctx, c, R) {
   // 위쪽 초록 기운 (가장자리로 갈수록 사라진다)
   let g = ctx.createRadialGradient(c - R * 0.10, c - R * 0.88, R * 0.04, c - R * 0.04, c - R * 0.52, R * 1.00);
-  g.addColorStop(0, 'rgba(146,176,32,0.88)');
-  g.addColorStop(0.34, 'rgba(174,198,46,0.62)');
+  g.addColorStop(0, 'rgba(122,160,24,0.92)');
+  g.addColorStop(0.30, 'rgba(150,184,34,0.70)');
   g.addColorStop(0.68, 'rgba(198,214,92,0.26)');
   g.addColorStop(1, 'rgba(208,222,120,0)');
   ctx.fillStyle = g;

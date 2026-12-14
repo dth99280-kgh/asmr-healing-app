@@ -77,10 +77,10 @@ export const SQUISHY_THEMES = [
      gloss/spec/grain/sss/rim : 셰이딩 배율 */
   {
     id: 'mango', name: '망고 크런치', swatch: 'linear-gradient(150deg,#e9f4a4,#f0d24e 55%,#e0b23a)',
-    c1: '#f4fbc0', c2: '#dce96c', c3: '#f0dc52', deep: '#e0b83c', shadow: '#c49a2a',
+    c1: '#eef7a6', c2: '#c9dd5c', c3: '#eee05a', deep: '#e0b83c', shadow: '#c49a2a',
     cheek: '#ff9c62', eye: '#4d3f16', deco: 'mango', surface: 'mango', shape: 'mango',
     gloss: 1.30, spec: 1.10, grainMul: 0.35, sssMul: 0.55, bg: 'yuzu',
-    stops: [[0, '#eef6a8'], [0.16, '#cfe163'], [0.40, '#eae264'], [0.68, '#f3d752'], [1, '#e6bf3c']],
+    stops: [[0, '#b8d148'], [0.14, '#a9c73c'], [0.34, '#c8da50'], [0.58, '#e6df5c'], [0.82, '#f2d84e'], [1, '#e2bb3a']],
   },
   {
     id: 'mandu', name: '만두 슬라임', swatch: 'linear-gradient(150deg,#fff2f6,#f7a8bb)',
@@ -159,7 +159,7 @@ export const SQUISHY_THEMES = [
    물리(스프링·당김)는 그대로 두고 쉬는 모양만 바꾼다. */
 const SQ = (v) => v * v;
 const SHAPES = {
-  mango: (a) => 1 + 0.055 * Math.sin(a) + 0.022 * Math.cos(2 * a),
+  mango: (a) => 1 + 0.070 * Math.sin(a) + 0.028 * Math.cos(2 * a),
   cube: (a) => {
     const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
     const k = Math.pow(Math.pow(c, 3.4) + Math.pow(s, 3.4), 1 / 3.4) || 1;
@@ -170,7 +170,7 @@ const SHAPES = {
     // 아래로 갈수록 넓어지는 3단 — 단 경계에서 살짝 계단
     const y = Math.sin(a);
     const sig = (v, c, w) => 1 / (1 + Math.exp(-(v - c) / w));
-    return 0.86 + 0.10 * sig(y, -0.14, 0.05) + 0.08 * sig(y, 0.30, 0.05);
+    return 0.80 + 0.12 * sig(y, -0.12, 0.045) + 0.14 * sig(y, 0.32, 0.045);
   },
   rock: (a) => 1 + 0.030 * Math.sin(3 * a + 1.1) + 0.026 * Math.sin(5 * a + 2.3) + 0.016 * Math.sin(7 * a + 0.6),
   potato: (a) => 1 + 0.105 * Math.cos(2 * a) + 0.030 * Math.cos(a) - 0.02 * Math.sin(a),
