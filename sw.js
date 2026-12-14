@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.6.1';
+const VERSION = 'v1.6.2';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -45,7 +45,7 @@ const ASSETS = [
   './icons/apple-touch-icon.png',
 ];
 
-/* v1.6.1 — 디자인별 원화. 앱 설치는 이 목록을 기다리지 않고, 설치 직후 뒤에서 받아 둔다. */
+/* v1.6.2 — 디자인별 원화 46장(키캡 9 · 왁뿌볼 21 · 슬라임 16). 앱 설치는 이 목록을 기다리지 않고, 설치 직후 뒤에서 받아 둔다. */
 const ART = [
   './assets/art/keycap/piano.webp',
   './assets/art/keycap/mandu.webp',
@@ -70,6 +70,13 @@ const ART = [
   './assets/art/wax/watermelon.webp',
   './assets/art/wax/choco.webp',
   './assets/art/wax/grapefruit.webp',
+  './assets/art/wax/aurora.webp',
+  './assets/art/wax/cherry.webp',
+  './assets/art/wax/starlight.webp',
+  './assets/art/wax/mintchoco.webp',
+  './assets/art/wax/blueberry.webp',
+  './assets/art/wax/yuzu.webp',
+  './assets/art/wax/milktea.webp',
   './assets/art/slime/watermelon.webp',
   './assets/art/slime/cloud.webp',
   './assets/art/slime/sorbet.webp',

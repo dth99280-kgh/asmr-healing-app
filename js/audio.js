@@ -1310,6 +1310,147 @@ export class AudioEngine {
     o.start(t); o.stop(t + 0.45);
   }
 
+  /* ── v1.6.2 피젯보드 신규 5종 ───────────────────────── */
+  /* 팝튜브 — 주름이 톡톡 튀어나오는 짧은 팝 여러 개 */
+  fidgetTubePop(n = 1, power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const r = (a, b) => a + Math.random() * (b - a);
+    const P = Math.max(0.3, Math.min(1.4, Number(power) || 1));
+    const count = Math.max(1, Math.min(4, Math.round(n) || 1));
+    for (let i = 0; i < count; i++) {
+      const st = t + i * r(0.005, 0.014);
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      const f0 = r(540, 780) * (1 - i * 0.07);
+      o.frequency.setValueAtTime(f0, st);
+      o.frequency.exponentialRampToValueAtTime(Math.max(150, f0 * 0.34), st + 0.036);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.19 * P, st + 0.0025);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.046);
+      o.connect(g); g.connect(this.bus);
+      o.start(st); o.stop(st + 0.055);
+
+      const nz = this._noiseSrc(st, 0.02);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = r(1700, 2600);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, st);
+      ng.gain.exponentialRampToValueAtTime(0.085 * P, st + 0.0018);
+      ng.gain.exponentialRampToValueAtTime(0.0001, st + 0.022);
+      nz.connect(hp); hp.connect(ng); ng.connect(this.bus);
+    }
+  }
+
+  /* 스팽글 — 마른 천이 살랑 뒤집히는 소리 */
+  fidgetSequin(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const r = (a, b) => a + Math.random() * (b - a);
+    const P = Math.max(0.3, Math.min(1.4, Number(power) || 1));
+    for (let i = 0; i < 3; i++) {
+      const st = t + i * r(0.01, 0.032);
+      const nz = this._noiseSrc(st, 0.07);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = r(2.6, 5.5);
+      bp.frequency.setValueAtTime(r(3800, 6800), st);
+      bp.frequency.exponentialRampToValueAtTime(r(5200, 8200), st + 0.05);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.055 * P * r(0.7, 1), st + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.065);
+      nz.connect(bp); bp.connect(g);
+      const p = this._pan(g, (Math.random() - 0.5) * 0.6);
+      p.connect(this.bus);
+    }
+  }
+
+  /* 자석 볼 — 금속이 자석에 달라붙는 "철컥" */
+  fidgetMagnet(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const r = (a, b) => a + Math.random() * (b - a);
+    const P = Math.max(0.3, Math.min(1.4, Number(power) || 1));
+    // 딱 — 첫 부딪힘
+    const nz = this._noiseSrc(t, 0.05);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = r(2600, 3400); bp.Q.value = 4.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2 * P, t + 0.0015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    nz.connect(bp); bp.connect(g); g.connect(this.bus);
+    // 챙 — 금속이 남기는 짧은 울림 두 개
+    for (let i = 0; i < 2; i++) {
+      const st = t + 0.004 + i * r(0.018, 0.03);
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(r(1750, 2300) * (1 - i * 0.12), st);
+      o.frequency.exponentialRampToValueAtTime(r(900, 1200), st + 0.05);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, st);
+      og.gain.exponentialRampToValueAtTime(0.075 * P, st + 0.002);
+      og.gain.exponentialRampToValueAtTime(0.0001, st + 0.06);
+      o.connect(og); og.connect(this.bus); og.connect(this.revSend);
+      o.start(st); o.stop(st + 0.07);
+    }
+  }
+
+  /* 스프링 — 당겼다 놓으면 보잉 하고 떨린다 */
+  fidgetBoing(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.3, Math.min(1.4, Number(power) || 1));
+    const f0 = 150 + 90 * P;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(f0 * 1.35, t);
+    o.frequency.exponentialRampToValueAtTime(f0, t + 0.12);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2 * P, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    // 떨림 — 주파수를 흔드는 LFO
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(17, t);
+    lfo.frequency.exponentialRampToValueAtTime(6, t + 0.45);
+    const lg = ctx.createGain();
+    lg.gain.setValueAtTime(f0 * 0.16, t);
+    lg.gain.exponentialRampToValueAtTime(f0 * 0.012, t + 0.45);
+    lfo.connect(lg); lg.connect(o.frequency);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + 0.52);
+    lfo.start(t); lfo.stop(t + 0.5);
+  }
+
+  /* 톱니 기어 — 이가 맞물려 넘어가는 또각 (조금 낮고 단단하게) */
+  fidgetGear(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const r = (a, b) => a + Math.random() * (b - a);
+    const P = Math.max(0.3, Math.min(1.4, Number(power) || 1));
+    const n = this._noiseSrc(t, 0.035);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = r(1500, 2100); bp.Q.value = 3.0;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.14 * P, t + 0.0013);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.024);
+    n.connect(bp); bp.connect(g); g.connect(this.bus);
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.setValueAtTime(r(560, 700), t);
+    o.frequency.exponentialRampToValueAtTime(r(300, 380), t + 0.03);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.05 * P, t + 0.0018);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+    o.connect(og); og.connect(this.bus);
+    o.start(t); o.stop(t + 0.04);
+  }
+
   iceScrape(power = 1) {
     const ctx = this._ready(); if (!ctx) return;
     const t = ctx.currentTime;

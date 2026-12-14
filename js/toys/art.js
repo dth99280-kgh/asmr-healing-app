@@ -12,13 +12,19 @@ const BASE = './assets/art/';
 export const SPRITE_IDS = {
   keycap: ['piano', 'mandu', 'clover', 'eggfry', 'paw', 'ice', 'melon', 'tomato', 'kingcap'],
   wax: ['donut', 'tanghulu', 'butter', 'dubai', 'chocopie', 'egg', 'mango', 'greenapple',
-    'catpaw', 'strawberrycake', 'rainbow', 'watermelon', 'choco', 'grapefruit'],
+    'catpaw', 'strawberrycake', 'rainbow', 'watermelon', 'choco', 'grapefruit',
+    /* v1.6.2 — 나머지 7종 원화 (21종 전부 통일) */
+    'aurora', 'cherry', 'starlight', 'mintchoco', 'blueberry', 'yuzu', 'milktea'],
   slime: ['watermelon', 'cloud', 'sorbet', 'butter', 'pearlcrunch', 'waxbbu', 'ocean', 'kiwi', 'rainbow',
     'mint', 'grape', 'peach', 'soda', 'pearl', 'grapejelly', 'milktea'],
 };
 
 /* 왁뿌볼 deco 이름 → 원화 파일 이름 (실루엣 이름과 원화 이름이 다른 것만) */
-export const WAX_FILE = { apple: 'greenapple', paw: 'catpaw', cake: 'strawberrycake' };
+export const WAX_FILE = {
+  apple: 'greenapple', paw: 'catpaw', cake: 'strawberrycake',
+  /* v1.6.2 — 민트초코·블루베리는 실루엣 이름(mint·berry)과 원화 이름이 다르다 */
+  mint: 'mintchoco', berry: 'blueberry',
+};
 
 const cache = new Map();
 
@@ -174,7 +180,9 @@ export function drawSprite(ctx, img, x, y, w, h, alpha = 1) {
 export const SPRITE_KEYS = {
   piano: (() => {
     const out = [];
-    const L = 0.172, Rr = 0.800, top = 0.395, bot = 0.610;
+    /* v1.6.2 — 흰 건반의 위쪽 경계를 검은 건반 아래(0.505)로 내렸다.
+       예전 0.395 는 검은 건반 얼굴과 겹쳐, 누를 때 잘라 내리는 사각형이 검은 건반을 가로질렀다. */
+    const L = 0.172, Rr = 0.800, top = 0.505, bot = 0.615;
     const kw = (Rr - L) / 7;
     // 검은 건반을 먼저 넣어 히트 판정에서 흰 건반보다 우선하게 한다
     for (const cxp of [0.254, 0.342, 0.478, 0.570, 0.664]) {

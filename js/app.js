@@ -47,7 +47,7 @@ const FX_MAX = 12;             // 동시에 떠 있는 의성어 최대 개수
    토이가 올려보낸 행동(kind)에 붙은 단어만 쓴다. 한 행동 안의 동의어만 랜덤. */
 const ACTION_WORDS = {
   squishy: { press: ['말랑'], pull: ['쭈욱'], hold: ['꾹'], release: ['말랑'] },
-  slime: { press: ['말랑'], pull: ['쭈욱'], snap: ['뚝'] },
+  slime: { press: ['말랑'], pull: ['쭈욱'], snap: ['뚝'], mix: ['주물주물'] },
   wax: { crack: ['아그작'], rub: ['우득'], burst: ['콰직'] },
   keycap: {
     keydown: { blue: '짤깍', red: '서걱', brown: '도각', topre: '보글', tactile: '도각', pebble: '또각' },
@@ -62,6 +62,8 @@ const ACTION_WORDS = {
   /* v1.5.0 3단계 — 도파민존 */
   fidget: {
     flip: ['찰칵'], press: ['꾹'], popbtn: ['퐁'], tick: ['틱'], zip: ['쓱'], spin: ['드르륵'],
+    /* v1.6.2 신규 5종 */
+    tube: ['뽁'], sequin: ['쓱'], magnet: ['철컥'], boing: ['보잉'], gear: ['드르륵'],
   },
   icecream: {
     scrape: ['사각', '사각사각', '슥'], roll: ['말린 롤'], done: ['다 긁었다'], newtray: ['새 판'],
@@ -77,6 +79,8 @@ const ACTION_WORDS = {
 const COMBO_ACTIONS = new Set([
   'press', 'keydown', 'pop', 'pop3', 'crack', 'slice', 'burst', 'snap', 'cut', 'newboard',
   'flip', 'popbtn', 'tick', 'zip', 'roll', 'break',
+  /* v1.6.2 — 피젯 신규 */
+  'tube', 'magnet', 'gear',
 ]);
 
 /* 같은 행동이 연달아 올 때 글자가 너무 자주 뜨지 않도록 */
@@ -86,6 +90,9 @@ const FX_GAP = {
   hold: 500, wobble: 180, newboard: 300, crack: 30, burst: 300, snap: 300,
   /* v1.5.0 3단계 — 도파민존 */
   flip: 70, tick: 55, zip: 130, popbtn: 90, spin: 420, scrape: 150, roll: 260, done: 600,
+  /* v1.6.2 — 피젯 신규 */
+  tube: 110, sequin: 180, magnet: 160, boing: 420, gear: 120,
+  mix: 260,
   /* v1.6.0 4단계 — 초코 구슬 */
   pick: 260, flick: 300, break: 90, bounce: 200, newtray: 420,
 };
@@ -730,7 +737,7 @@ const GAME_META = {
     hint: '탭하면 점프해요', unit: 'm', label: '최고',
   },
   fidget: {
-    name: '피젯보드', tag: '5종 소도구를 자유롭게',
+    name: '피젯보드', tag: '10종 소도구를 자유롭게',
     hint: '기구를 눌러보고 돌려보세요', unit: '번', label: '한 판 최다',
   },
   icecream: {
@@ -837,7 +844,7 @@ function paintGameHud(h = {}) {
   if (meta) {
     let txt = '';
     if (h.kind === 'icecream') txt = `${h.pct || 0}% 긁음 · ${h.completed || 0}판 완료`;
-    else if (h.kind === 'fidget') txt = '기구 5종 · 마음대로 만지기';
+    else if (h.kind === 'fidget') txt = '기구 10종 · 마음대로 만지기';
     else if (h.kind === 'choco') {
       const sec = Number(h.seconds) || 0;
       txt = `${sec.toFixed(1)}초 · 남은 초코 ${h.left == null ? '–' : h.left} · ${h.completed || 0}판 완료`;
@@ -1008,7 +1015,7 @@ function paintHub() {
       art: '<i class="di-ball"></i><i class="di-blob b1"></i><i class="di-blob b2"></i>',
     },
     {
-      id: 'fidget', name: '피젯보드', desc: '스위치 · 돌림쇠 · 지퍼 · 팝 · 휠 5종',
+      id: 'fidget', name: '피젯보드', desc: '스위치 · 팝튜브 · 스팽글 · 자석 볼 · 스프링 등 10종',
       art: '<i class="di-sw"></i><i class="di-dial"></i><i class="di-zip"></i>',
     },
     {
@@ -2502,7 +2509,7 @@ function boot() {
   });
   window.__ASMR = {
     ready: true,
-    version: '1.6.1',
+    version: '1.6.2',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);

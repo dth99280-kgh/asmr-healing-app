@@ -73,7 +73,7 @@ export const TOYS = [
     desc: '끈적하게 늘어나는 투명 슬라임',
     accent: 'linear-gradient(150deg,#e9fff8,#8ed9c5)',
     glow: 'rgba(140,225,203,.55)',
-    hint: '잡아당겨 보세요 · 길게 늘리면 줄기가 끊겨요',
+    hint: '잡아당겨 보세요 · 아래 색을 골라 섞을 수도 있어요',
   },
   {
     id: 'popit', name: '팝잇', tag: '톡톡 뽁뽁', order: 5, ready: true,

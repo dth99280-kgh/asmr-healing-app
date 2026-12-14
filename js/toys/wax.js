@@ -225,6 +225,10 @@ export class Wax {
     this.glitter = [];
     this.shake = 0;
     this.impacts = [];
+    /* v1.6.2 — 원화 껍질의 눌림 탄성 (톡 누르면 5% 스쿼시 후 튕겨 돌아온다) */
+    this.pressSquash = 0;
+    this.sqV = 0;
+    this.tapRings = [];
     this.coreSeed = Math.random() * 10;
 
     /* v1.3.7 — 껍질 속 내용물 · 재조형 코팅 트랜지션 */
@@ -310,6 +314,9 @@ export class Wax {
     this.parts = [];
     this.rings = [];
     this.impacts = [];
+    this.pressSquash = 0;
+    this.sqV = 0;
+    this.tapRings = [];
     this.taps = 0;
     this.appear = instant ? 1 : 0;
     this.reformT = 0;
@@ -338,6 +345,11 @@ export class Wax {
     this.audio?.waxCrack(power);
     this.haptic?.(this.damage > 0.6 ? 'crackHard' : 'crack');
     this.shake = Math.min(1, this.shake + 0.25);
+    /* v1.6.2 — 껍질이 손끝 아래로 눌렸다가 튕겨 돌아온다 */
+    this.pressSquash = Math.min(1.05, this.pressSquash + 0.85);
+    this.sqV = Math.min(this.sqV, -0.6);
+    this.tapRings.push({ x: lx, y: ly, born: this.t });
+    if (this.tapRings.length > 6) this.tapRings.shift();
     this._burst(lx, ly, 5 + Math.floor(this.damage * 8));
     emit(this, 'crack', { x, y, power: 0.5 + this.damage * 0.5 });
 
@@ -358,6 +370,7 @@ export class Wax {
       this.audio?.waxScrape();
       this.damage = Math.min(1, this.damage + 0.03);
       this._burst(lx, ly, 2);
+      this.pressSquash = Math.min(0.85, this.pressSquash + 0.26);
       emit(this, 'rub', { x, y, power: 0.4 });
       if (this.damage >= 1) this.shatter();
     }
@@ -450,6 +463,7 @@ export class Wax {
       const sp = rand(120, 340) * (R / 150);
       return {
         x: cx, y: cy,
+        ox: cx, oy: cy,          // v1.6.2 — 원화 조각을 잘라 오기 위한 원위치
         vx: Math.cos(mid) * sp + rand(-50, 50),
         vy: Math.sin(mid) * sp - rand(60, 210),
         rot: 0, vr: rand(-9, 9), age: 0,
@@ -473,6 +487,7 @@ export class Wax {
       });
     }
     this.rings.push({ r: R * 0.4, life: 1, max: R * 2.1 });
+    this.rings.push({ r: R * 0.72, life: 0.8, max: R * 2.6 });
 
     this.audio?.waxShatter();
     this.haptic?.('shatter');
@@ -485,6 +500,13 @@ export class Wax {
     dt = Math.min(dt, 0.034);
     this.t += dt;
     this.shake = Math.max(0, this.shake - dt * 3.4);
+    // 눌림 탄성 — 눌린 만큼 되돌아오며 한 번 살짝 튕긴다
+    this.sqV += -this.pressSquash * 210 * dt;
+    this.sqV *= Math.exp(-9 * dt);
+    this.pressSquash = Math.max(-0.20, this.pressSquash + this.sqV * dt);
+    if (this.tapRings.length) {
+      this.tapRings = this.tapRings.filter((r) => this.t - r.born <= 0.45);
+    }
 
     if (this.phase === 'shell') {
       this.appear = Math.min(1, this.appear + dt * 4.2);
@@ -560,6 +582,9 @@ export class Wax {
     this.cracks = [];
     this.damage = 0;
     this.impacts = [];
+    this.pressSquash = 0;
+    this.sqV = 0;
+    this.tapRings = [];
     this.taps = 0;
     this.coreSeed = Math.random() * 10;
     this._seedGlitter();
@@ -581,6 +606,9 @@ export class Wax {
     this.cracks = [];
     this.damage = 0;
     this.impacts = [];
+    this.pressSquash = 0;
+    this.sqV = 0;
+    this.tapRings = [];
     this.taps = 0;
     this.coreSeed = Math.random() * 10;
     this._seedGlitter();
@@ -600,6 +628,12 @@ export class Wax {
 
     ctx.save();
     ctx.translate(cx + sx, cy + sy);
+    /* v1.6.2 — 원화 껍질 눌림: 톡 누르면 가로로 살짝 퍼지고 세로로 5% 눌린다 */
+    const sq = clamp(this.pressSquash, -0.20, 1.05);
+    if (Math.abs(sq) > 0.004) {
+      ctx.translate(0, sq * R * 0.045);
+      ctx.scale(1 + sq * 0.050, 1 - sq * 0.055);
+    }
 
     const hasDebris = this.shards.length > 0 || this.parts.length > 0 || this.rings.length > 0;
     // 재조형 중에는 파편을 새 볼 뒤에 깔아, 새 볼이 파편 사이로 올라오게
@@ -615,6 +649,24 @@ export class Wax {
     }
 
     if (hasDebris && this.phase === 'shatter') this._drawDebris(ctx, T, R);
+
+    /* v1.6.2 — 손끝 충격 링: 톡 친 자리에서 옅은 물결이 퍼진다 */
+    for (const r of this.tapRings) {
+      const k = clamp((this.t - r.born) / 0.45, 0, 1);
+      if (k >= 1) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, R * (0.10 + 0.62 * k), 0, TAU);
+      ctx.strokeStyle = `rgba(255,255,255,${0.62 * (1 - k)})`;
+      ctx.lineWidth = 3.2 * (1 - k) + 0.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, R * (0.04 + 0.34 * k), 0, TAU);
+      ctx.strokeStyle = `rgba(255,255,255,${0.34 * (1 - k)})`;
+      ctx.lineWidth = 1.6 * (1 - k) + 0.4;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.restore();
 
@@ -647,17 +699,43 @@ export class Wax {
       ctx.rotate(s.rot * 0.55 + (s.seed || 0));
       ctx.scale(flip, 0.30 + 0.70 * Math.abs(face));
 
-      const g = ctx.createLinearGradient(-R * 0.3, -R * 0.3, R * 0.3, R * 0.3);
-      g.addColorStop(0, 'rgba(255,255,255,0.96)');
-      g.addColorStop(0.42, s.tint);
-      g.addColorStop(0.82, T.shell[1]);
-      g.addColorStop(1, T.shell[2]);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(s.poly[0].x, s.poly[0].y);
-      for (let i = 1; i < s.poly.length; i++) ctx.lineTo(s.poly[i].x, s.poly[i].y);
-      ctx.closePath();
+      const polyPath = () => {
+        ctx.beginPath();
+        ctx.moveTo(s.poly[0].x, s.poly[0].y);
+        for (let i = 1; i < s.poly.length; i++) ctx.lineTo(s.poly[i].x, s.poly[i].y);
+        ctx.closePath();
+      };
+      /* v1.6.2 — 원화 껍질이면 그 그림을 실제로 잘라 낸 조각을 그린다.
+         (예전엔 원화가 사라지고 단색 유리 세모만 날아가 '뿅' 사라지는 느낌이었다) */
+      const useSprite = this._spriteShell && this.shellLayer && this.shellLayer.canvas;
+      // 유리 바탕 — 원화 조각이 비어 있는 자리(도넛 구멍·바깥)도 유리 파편처럼 보이게
+      const g0 = ctx.createLinearGradient(-R * 0.3, -R * 0.3, R * 0.3, R * 0.3);
+      g0.addColorStop(0, 'rgba(255,255,255,0.92)');
+      g0.addColorStop(0.42, s.tint);
+      g0.addColorStop(0.82, T.shell[1]);
+      g0.addColorStop(1, T.shell[2]);
+      ctx.fillStyle = g0;
+      polyPath();
       ctx.fill();
+      if (useSprite) {
+        const S = this.shellLayer.w;
+        polyPath();
+        ctx.save();
+        ctx.clip();
+        // 원위치(ox,oy) 기준으로 원화를 그려, 조각 자리에 원래 그림이 오게 한다
+        ctx.drawImage(this.shellLayer.canvas, -s.ox - S / 2, -s.oy - S / 2, S, S);
+        // 조각 표면의 밝은 결
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.beginPath();
+        ctx.moveTo(-R * 0.34, R * 0.10);
+        ctx.lineTo(-R * 0.02, -R * 0.30);
+        ctx.lineTo(R * 0.06 - R * 0.02, -R * 0.30);
+        ctx.lineTo(R * 0.06 - R * 0.34, R * 0.10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
 
       // 유리면을 가로지르는 반사 한 줄
       ctx.save();
@@ -675,17 +753,15 @@ export class Wax {
       ctx.restore();
 
       // 판 두께 — 아래 가장자리에 얇은 띠
-      ctx.globalAlpha = Math.max(0, s.life) * 0.7;
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(s.poly[0].x, s.poly[0].y);
-      for (let i = 1; i < s.poly.length; i++) ctx.lineTo(s.poly[i].x, s.poly[i].y);
-      ctx.closePath();
+      // 단면 하이라이트 — 잘린 유리 두께
+      ctx.globalAlpha = Math.max(0, s.life) * (useSprite ? 0.85 : 0.7);
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = useSprite ? 1.6 : 1.1;
+      polyPath();
       ctx.stroke();
-      ctx.globalAlpha = Math.max(0, s.life) * 0.28;
+      ctx.globalAlpha = Math.max(0, s.life) * 0.32;
       ctx.strokeStyle = T.deep;
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.6;
       ctx.stroke();
       ctx.restore();
     }
@@ -795,16 +871,21 @@ export class Wax {
     // 충돌 지점의 하얀 자국
     for (const im of this.impacts) {
       const a = clamp((this.t - im.born) / 0.18, 0, 1);
-      ctx.globalAlpha = 0.7 * a;
+      ctx.globalAlpha = 0.85 * a;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(im.x, im.y, im.r * (0.6 + 0.4 * a), 0, TAU);
+      ctx.arc(im.x, im.y, im.r * (0.7 + 0.5 * a), 0, TAU);
       ctx.fill();
-      ctx.globalAlpha = 0.32 * a;
+      ctx.globalAlpha = 0.55 * a;
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(im.x, im.y, im.r * 2.8, 0, TAU);
+      ctx.arc(im.x, im.y, im.r * 3.0, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = 0.28 * a;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(im.x, im.y, im.r * 4.6, 0, TAU);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -1078,13 +1159,25 @@ export class Wax {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    /* v1.6.2 — damage 가 깊어지면 틈이 벌어지고 속 크림 색이 비친다 */
+    const deep = clamp((this.damage - 0.45) / 0.55, 0, 1);
+    if (deep > 0.01) {
+      const cream = (T.fill && (T.fill.c2 || T.fill.c1)) || '#fff1dc';
+      for (const c of this.cracks) {
+        const prog = clamp((this.t - c.born) / 0.26, 0, 1);
+        if (prog <= 0) continue;
+        ctx.strokeStyle = withAlpha(cream, 0.55 * deep);
+        ctx.lineWidth = c.w + 1.6 + 2.6 * deep;
+        this._traceLine(ctx, c.pts, prog, 0, ctx.lineWidth);
+      }
+    }
     // 그림자(홈)를 먼저 깔고
     for (const c of this.cracks) {
       const prog = clamp((this.t - c.born) / 0.26, 0, 1);
       if (prog <= 0) continue;
-      ctx.strokeStyle = 'rgba(118,66,74,0.22)';
-      ctx.lineWidth = c.w + 1.2;
-      this._traceCrack(ctx, c.pts, prog, 1.1, 0);
+      ctx.strokeStyle = `rgba(96,52,60,${0.22 + 0.22 * deep})`;
+      ctx.lineWidth = (c.w + 1.2) * (1 + 0.55 * deep);
+      this._traceCrack(ctx, c.pts, prog, 1.1 + deep * 1.4, 0);
     }
     // 그 위로 끝이 가늘어지는 빛나는 균열
     for (const c of this.cracks) {
@@ -1093,6 +1186,28 @@ export class Wax {
       this._traceCrack(ctx, c.pts, prog, 0, c.w);
     }
     ctx.restore();
+  }
+
+  /* v1.6.2 — 진행률에 맞춰 균열 경로를 한 색·굵기로 긋는다 (틈 속 크림 표현용) */
+  _traceLine(ctx, pts, prog, dy, width) {
+    const total = pts.length - 1;
+    if (total <= 0) return;
+    const head = prog * total;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y + dy);
+    for (let i = 1; i <= total; i++) {
+      if (i <= head) ctx.lineTo(pts[i].x, pts[i].y + dy);
+      else {
+        const t = head - (i - 1);
+        if (t > 0) {
+          ctx.lineTo(pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t,
+            pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t + dy);
+        }
+        break;
+      }
+    }
+    ctx.stroke();
   }
 
   _traceCrack(ctx, pts, prog, dy, baseW) {
@@ -1979,6 +2094,11 @@ export class Wax {
       coatActive: !!this.coatActive,
       coatMs: Math.round(COAT_T * 1000),
       plates: this.shards.filter((s) => s.plate).length,
+      /* v1.6.2 — 눌림 탄성·원화 조각 */
+      pressSquash: +this.pressSquash.toFixed(3),
+      tapRings: this.tapRings.length,
+      spriteShards: !!(this.shards.length && this._spriteShell && this.shellLayer),
+      crackDepth: +(clamp((this.damage - 0.45) / 0.55, 0, 1)).toFixed(2),
     };
   }
 }

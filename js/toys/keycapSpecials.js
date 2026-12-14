@@ -325,24 +325,8 @@ export const KEYCAP_SPECIALS = {
       ctx.lineWidth = Math.max(1, s * 0.006);
       ctx.stroke();
 
-      // ④ 김
-      ctx.save();
-      ctx.strokeStyle = `rgba(255,255,255,${0.22 + Math.sin(t * 1.6) * 0.05})`;
-      ctx.lineWidth = Math.max(2, s * 0.016);
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 3; i++) {
-        const x = cx + (i - 1) * s * 0.13;
-        const ph = t * 1.1 + i * 1.9;
-        ctx.beginPath();
-        ctx.moveTo(x, cy - s * 0.30);
-        ctx.bezierCurveTo(
-          x + Math.sin(ph) * s * 0.06, cy - s * 0.42,
-          x - Math.sin(ph + 1.2) * s * 0.06, cy - s * 0.52,
-          x + Math.sin(ph + 2.2) * s * 0.04, cy - s * 0.60,
-        );
-        ctx.stroke();
-      }
-      ctx.restore();
+      /* ④ 김 — v1.6.2: 정적 레이어에 굽지 않고(0.125초마다 갱신되는 '정지선'이었다),
+         매 프레임 피어오르는 줄기로 keycap.js 가 그린다(_drawSteam). */
     },
 
     part(ctx, p, dz) {

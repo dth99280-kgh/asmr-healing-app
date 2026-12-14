@@ -29,6 +29,12 @@ export const VIB = {
   fidgetPress: 14,
   fidgetPop: [10, 16, 7],
   fidgetSpin: [4, 10, 3, 10, 4],
+  /* v1.6.2 — 피젯보드 신규 5종 */
+  fidgetTube: [5, 9, 5],
+  fidgetSequin: 3,
+  fidgetMagnet: [12, 7, 7],
+  fidgetBoing: [8, 18, 5],
+  fidgetGear: 4,
 
   /* 도파민존 — 철판 아이스크림 */
   iceScrape: [3, 8, 4],
@@ -105,6 +111,9 @@ export const VIB_TOY = {
   fidget: {
     flip: 'fidgetSwitch', tick: 'fidgetTick', zip: 'fidgetZip',
     press: 'fidgetPress', popbtn: 'fidgetPop', spin: 'fidgetSpin',
+    /* v1.6.2 */
+    tube: 'fidgetTube', sequin: 'fidgetSequin', magnet: 'fidgetMagnet',
+    boing: 'fidgetBoing', gear: 'fidgetGear',
   },
   icecream: {
     scrape: 'iceScrape', roll: 'iceRoll', newtray: 'iceDone', done: 'iceDone',
@@ -123,7 +132,7 @@ export const VIB_GUIDE = [
   { key: 'wax', label: '왁뿌 균열·파열' },
   { key: 'soap', label: '자르기' },
   { key: 'sand', label: '모래 관통' },
-  { key: 'fidget', label: '피젯보드 5종' },
+  { key: 'fidget', label: '피젯보드 10종' },
   { key: 'choco', label: '초코 구슬 깨기' },
   { key: 'result', label: '성공·실패·보상' },
 ];

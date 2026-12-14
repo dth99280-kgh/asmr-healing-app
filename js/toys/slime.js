@@ -1,7 +1,7 @@
 /* slime.js — 슬라임: 점성 유체 · 손끝을 따라 직접 늘어나는 몸통 · 표면장력 복원 */
 
 import {
-  closedSpline, softShadow, rgba, mix, clamp, rand, withAlpha,
+  closedSpline, softShadow, rgba, mix, clamp, rand, withAlpha, roundRect,
   createLayer, resizeLayer, ellipseGrad, grainTile, grainOver, ART,
 } from '../draw.js';
 import { emit } from './act.js';
@@ -89,6 +89,15 @@ export const SLIME_THEMES = [
 const N = 28;
 const TAU = Math.PI * 2;
 
+/* v1.6.2 — 색 섞기. 보조 색을 골라 반죽하면 마블링이 생기고, 주무를수록 두 색이 섞여 든다. */
+const MIX_COLORS = [
+  { id: 'rose', name: '분홍', c: '#ff8fb0' },
+  { id: 'amber', name: '노랑', c: '#ffcf5c' },
+  { id: 'sky', name: '하늘', c: '#87c1f2' },
+  { id: 'lilac', name: '라일락', c: '#b49cef' },
+  { id: 'cream', name: '크림', c: '#fff0d4' },
+];
+
 /* 점성 계수 — 말랑이(v1.3.1)보다 부드럽지만 손끝에 바로 붙는 반응(v1.3.3).
    끌면 거의 즉시 따라오고, 손을 떼면 0.5초 안에 동그랗게 돌아온다.
    슬라임 개성(누름 해제가 말랑이보다 조금 느림 · 살짝 오버슈트)은 남긴다. */
@@ -165,6 +174,16 @@ export class Slime {
     this.texture = null;
     this.textureVersion = 0;
     this.textureName = '';
+
+    /* v1.6.2 — 색 섞기 */
+    this.mixSel = -1;          // 고른 보조 색 인덱스 (-1 = 없음)
+    this.mixColor = null;      // 보조 색 hex
+    this.mixAmt = 0;           // 0(그대로) → 1(다 섞임)
+    this.marbles = [];         // 마블링 얼룩
+    this.mixWipes = 0;         // 주무른 횟수
+    this._mixKey = '';
+    this._pal = [];
+    this._palKey = '';
   }
 
   get themeInfo() { return SLIME_THEMES[this.theme]; }
@@ -172,6 +191,7 @@ export class Slime {
   setTheme(i) {
     this.theme = ((i % SLIME_THEMES.length) + SLIME_THEMES.length) % SLIME_THEMES.length;
     this._artKey = '';
+    this.clearMix();
     this._seedBubbles();
   }
 
@@ -275,8 +295,18 @@ export class Slime {
   }
 
   pointerDown(id, x, y) {
+    // v1.6.2 — 아래 팔레트를 먼저 본다 (몸통보다 넓은 손가락 자리)
+    const pal = this._placePalette();
+    for (const d of pal) {
+      if (Math.hypot(x - d.x, y - d.y) <= Math.max(22, d.r + 10)) {
+        this.pickMix(d.i);
+        return true;
+      }
+    }
     const lx = x - this.cx, ly = y - this.cy;
     if (!this._hit(lx, ly)) return false;
+    // 보조 색을 골랐으면 누르는 순간부터 반죽이 시작된다
+    if (this.mixColor) this.knead(x, y, 0.9);
     // 누르는 방향 — 가장 가까운 몸통 점의 각도 (그쪽 살이 파인다)
     let angle = 0, bd = 9e9;
     for (const p of this.pts) {
@@ -300,6 +330,7 @@ export class Slime {
   pointerMove(id, x, y) {
     const p = this.pulls.get(id);
     if (!p) return false;
+    if (this.mixColor) this.knead(x, y, 0.75);
     const lx = x - this.cx, ly = y - this.cy;
     p.gx = lx; p.gy = ly;
     // 끊어진 터치는 이 터치가 끝날 때까지 다시 붙지 않는다 (새로 터치하면 다시 잡힘)
@@ -397,6 +428,7 @@ export class Slime {
 
   reset() {
     this.cancelAll();
+    this.clearMix();
     this.drops = [];
     this.tails = [];
     this.snapFlash = 0;
@@ -408,6 +440,99 @@ export class Slime {
       const b = this._base(p.ang);
       p.x = b.x; p.y = b.y; p.vx = 0; p.vy = 0;
     }
+  }
+
+  /* ── v1.6.2 색 섞기 ───────────────────────────────── */
+  clearMix() {
+    this.mixSel = -1;
+    this.mixColor = null;
+    this.mixAmt = 0;
+    this.marbles = [];
+    this.mixWipes = 0;
+    this._mixKey = '';
+    this._artKey = '';
+  }
+
+  /** 보조 색을 고른다 (같은 색을 다시 누르면 해제) */
+  pickMix(i) {
+    if (i < 0 || i >= MIX_COLORS.length) return false;
+    if (this.mixSel === i) { this.mixSel = -1; this.mixColor = null; this._artKey = ''; return true; }
+    this.mixSel = i;
+    this.mixColor = MIX_COLORS[i].c;
+    if (this.mixAmt === 0) this.marbles = [];
+    this._artKey = '';
+    if (!this.idle) {
+      this.audio?.slimePull?.();
+      this.haptic?.('press');
+    }
+    return true;
+  }
+
+  /** 몸통 색 — 섞인 만큼 보조 색으로 옮겨 간다 */
+  mixVisual() {
+    const T = this.themeInfo;
+    const k = clamp(this.mixAmt, 0, 1);
+    if (!this.mixColor || k <= 0.001) return { c1: T.c1, c2: T.c2, c3: T.c3, deep: T.deep, glow: T.glow };
+    return {
+      c1: mix(T.c1, this.mixColor, k * 0.35),
+      c2: mix(T.c2, this.mixColor, k * 0.85),
+      c3: mix(T.c3, this.mixColor, k * 0.9),
+      deep: mix(T.deep, this.mixColor, k * 0.62),
+      glow: mix(T.glow, this.mixColor, k * 0.5),
+    };
+  }
+
+  /** 반죽한 자리 — 마블링 얼룩이 생기고 섞임이 조금 진행된다 */
+  knead(x, y, power = 1) {
+    if (!this.mixColor) return false;
+    const lx = x - this.cx;
+    const ly = y - this.cy;
+    const now = (this.t || 0);
+    const last = this.marbles[this.marbles.length - 1];
+    // 너무 촘촘히 쌓지 않는다 (가까운 얼룩은 그 자리만 키운다)
+    if (last && Math.hypot(last.x - lx, last.y - ly) < this.R * 0.18) {
+      last.r = Math.min(this.R * 0.55, last.r * 1.04);
+      return false;
+    }
+    if (this.marbles.length >= 18) this.marbles.shift();
+    this.marbles.push({
+      x: lx, y: ly,
+      r: this.R * (0.22 + Math.random() * 0.12),
+      ang: Math.random() * TAU,
+      spin: (Math.random() - 0.5) * 0.6,
+      born: now,
+    });
+    this.mixAmt = clamp(this.mixAmt + 0.055 * power, 0, 1);
+    this.mixWipes += 1;
+    this._artKey = '';
+    if (!this.idle && now - (this._lastMixSfx || -9) > 0.22) {
+      this._lastMixSfx = now;
+      this.audio?.slimePull?.();
+      this.haptic?.('drag');
+      emit(this, 'mix', { x, y, power: 0.6 });
+    }
+    return true;
+  }
+
+  /** 팔레트 자리 — 화면 아래 가운데 한 줄 */
+  _placePalette() {
+    const key = `${Math.round(this.w)}x${Math.round(this.h)}`;
+    if (this._palKey === key && this._pal.length) return this._pal;
+    const n = MIX_COLORS.length;
+    const gap = 44;
+    const r = 12;
+    const labelW = 40;
+    const totalW = labelW + gap * n;
+    const x0 = clamp((this.w - totalW) / 2, 8, this.w);
+    const y = this.h - 26;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      out.push({ i, x: x0 + labelW + gap * i + gap / 2 - 4, y, r });
+    }
+    this._palKey = key;
+    this._pal = out;
+    this.palBox = { x: x0 - 6, y: y - 20, w: Math.min(totalW + 12, this.w - 16), h: 40, labelX: x0 + 2 };
+    return out;
   }
 
   /* ── 변형장 ─────────────────────────────────────────
@@ -800,6 +925,43 @@ export class Slime {
       ctx.restore();
     }
 
+    /* v1.6.2 — 마블링: 반죽한 자리에 보조 색이 소용돌이로 섞여 든다.
+       주무를수록(mixAmt↑) 얼룩의 진하기가 옅어지고 몸통 전체 색이 섞인 색으로 간다. */
+    if (this.mixColor && this.marbles.length) {
+      const fade = 1 - clamp(this.mixAmt, 0, 1) * 0.82;
+      for (const mb of this.marbles) {
+        const mx = cx + mb.x;
+        const my = cy + mb.y;
+        const rr = mb.r * (1 + Math.sin(this.t * 1.6 + mb.born) * 0.03);
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(mb.ang + this.t * mb.spin * 0.35);
+        // 소용돌이 — 두 갈래 나선
+        for (let k = 0; k < 2; k++) {
+          ctx.beginPath();
+          ctx.globalAlpha = (0.5 * fade) / (k + 1);
+          ctx.strokeStyle = this.mixColor;
+          ctx.lineWidth = Math.max(2, rr * 0.42);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(0, 0, rr * (0.30 + 0.38 * k), k ? 0.4 : 2.2, k ? 4.0 : 5.6);
+          ctx.stroke();
+        }
+        // 얼룩 중심
+        const g2 = ctx.createRadialGradient(0, 0, rr * 0.05, 0, 0, rr);
+        g2.addColorStop(0, withAlpha(this.mixColor, 0.55 * fade));
+        g2.addColorStop(0.62, withAlpha(this.mixColor, 0.24 * fade));
+        g2.addColorStop(1, withAlpha(this.mixColor, 0));
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = g2;
+        ctx.beginPath();
+        ctx.arc(0, 0, rr, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // 눌린 자리 그늘 — 손가락이 파고든 곳이 살짝 가라앉아 보인다
     for (const d of this.pulls.values()) {
       const dep = clamp(d.depth, 0, 1) * (1 - Math.min(1, Math.hypot(d.pullX, d.pullY) / (R * 0.55)) * 0.9);
@@ -899,11 +1061,63 @@ export class Slime {
       ctx.restore();
     }
 
+    /* v1.6.2 — 색 섞기 팔레트 (스테이지 아래 한 줄) */
+    this._drawPalette(ctx);
+
     /* 계측 — 빌드가 든 프레임은 drawMs 평균에서 뺀다 */
     if (t0 && !built) {
       const dt = performance.now() - t0;
       this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
     }
+  }
+
+  /* ── v1.6.2 색 섞기 팔레트 ───────────────────────── */
+  _drawPalette(ctx) {
+    const pal = this._placePalette();
+    const box = this.palBox;
+    if (!box || !pal.length || this.h < 260) return;
+    ctx.save();
+    roundRect(ctx, box.x, box.y, box.w, box.h, box.h / 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.74)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.98)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    // 라벨
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(140,124,158,0.95)';
+    ctx.font = '800 9.5px system-ui, -apple-system, "Noto Sans KR", sans-serif';
+    ctx.fillText('섞을 색', box.labelX, box.y + box.h / 2 - 1);
+    // 색 동그라미
+    for (const d of pal) {
+      const sel = this.mixSel === d.i;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r + 3.5, 0, TAU);
+      ctx.fillStyle = sel ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.6)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, TAU);
+      ctx.fillStyle = MIX_COLORS[d.i].c;
+      ctx.fill();
+      ctx.strokeStyle = sel ? 'rgba(150,120,180,0.95)' : 'rgba(190,176,208,0.7)';
+      ctx.lineWidth = sel ? 2.2 : 1.2;
+      ctx.stroke();
+      // 광택
+      ctx.beginPath();
+      ctx.arc(d.x - d.r * 0.3, d.y - d.r * 0.34, d.r * 0.30, 0, TAU);
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fill();
+      // 섞인 정도 — 고른 색 둘레에 호
+      if (sel && this.mixAmt > 0.01) {
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r + 5.5, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(this.mixAmt, 0, 1));
+        ctx.strokeStyle = rgba(this.mixColor || '#d8b4f8', 0.9);
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   _bbox(pts) {
@@ -926,7 +1140,8 @@ export class Slime {
     if (R < 4 || !this.w) return;
     const sid = SPRITE_IDS.slime.includes(this.themeInfo.id) ? this.themeInfo.id : null;
     const sprTag = (spriteMode() && sid && spriteOK('slime', sid)) ? `spr:${sid}` : 'proc';
-    const key = `${ART.variant}|${this.theme}|${Math.round(R)}|tex:${this.texture ? this.textureVersion : 'none'}|${sprTag}`;
+    const mixTag = this.mixColor ? `${this.mixColor}:${(Math.round(this.mixAmt * 12) / 12).toFixed(2)}` : 'mix0';
+    const key = `${ART.variant}|${this.theme}|${Math.round(R)}|tex:${this.texture ? this.textureVersion : 'none'}|${sprTag}|${mixTag}`;
     if (key === this._artKey && this.body) return;
     this._artKey = key;
     const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -984,7 +1199,10 @@ export class Slime {
   _paintBody(ctx, S, ss) {
     const R = this.R;
     const c = S / 2;
-    const T = this.themeInfo;
+    const T0 = this.themeInfo;
+    /* v1.6.2 — 섞인 만큼 몸통 색이 보조 색 쪽으로 간다 */
+    const MV = this.mixVisual();
+    const T = { ...T0, c1: MV.c1, c2: MV.c2, c3: MV.c3, deep: MV.deep, glow: MV.glow };
     const V = ART.variant;
     const P = SLIME_STYLE[V] || SLIME_STYLE.B;
     const gloss = (T.gloss ?? 1) * P.gloss;
@@ -1545,6 +1763,13 @@ export class Slime {
       clipped: !!this.clipped,
       presses: this.pressCount,
       R: Math.round(this.R),
+      /* v1.6.2 — 색 섞기 */
+      mix: {
+        sel: this.mixSel, color: this.mixColor,
+        amt: +this.mixAmt.toFixed(2), wipes: this.mixWipes, marbles: this.marbles.length,
+        palette: this._pal.map((p) => ({ i: p.i, x: Math.round(p.x), y: Math.round(p.y), r: p.r })),
+        visual: this.mixVisual(),
+      },
       list: [...this.pulls.values()].map((p) => ({
         held: p.held, broken: p.broken, depth: +p.depth.toFixed(3), dv: +p.dv.toFixed(2),
         pl: +Math.hypot(p.pullX, p.pullY).toFixed(2), pv: +Math.hypot(p.pvx, p.pvy).toFixed(2),

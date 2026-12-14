@@ -920,6 +920,8 @@ export class Keycap {
   pointerDown(id, x, y) {
     const k = this._hit(x, y);
     if (!k) return false;
+    // v1.6.2 — 누른 지점을 기억해 두고, 원화 위에 물결 링을 그린다
+    this._pressPt = { x, y, t: this.t || 0 };
     this._pressKey(k, id);
     return true;
   }
@@ -1125,6 +1127,11 @@ export class Keycap {
       }
       this.special.part(ctx, k.part, dz, T, this);
     }
+    // v1.6.2 — 만두는 김이 은은하게 계속 피어오른다 (매 프레임)
+    if (this.specialId === 'mandu') {
+      const pl = G.plate;
+      this._drawSteam(ctx, pl.x + pl.w * 0.47, pl.y + pl.h * 0.30, pl.w * 0.9);
+    }
     if (t0) {
       const dt = performance.now() - t0;
       this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
@@ -1159,58 +1166,155 @@ export class Keycap {
     }
     const cx = R.x + R.w / 2;
     const bottom = R.y + R.h;
+    const whole = !!(this.keys.length === 1 && this.keys[0].part && this.keys[0].part.kind === 'whole');
     // 바닥 그림자 — 원화에 구워진 그림자 위에 아주 옅게만 더한다
-    softShadow(ctx, cx, bottom - R.h * 0.06, R.w * 0.40, R.h * 0.09, 0.12 + press * 0.05);
+    softShadow(ctx, cx, bottom - R.h * 0.06, R.w * 0.40, R.h * 0.09, 0.12 + press * 0.06);
+
+    /* v1.6.2 — 원화 누름 반응을 확실하게.
+       한 덩어리(만두·발바닥·얼음·토마토·수박·클로버·계란후라이)는 가로로 퍼지고 세로로 눌리며
+       아래로 내려앉는다 — 눈에 보이는 5~10px 변화. */
     ctx.save();
-    ctx.translate(cx, bottom);
-    ctx.scale(1 + press * 0.006, 1 - press * 0.012);
-    ctx.translate(-cx, -bottom);
+    if (whole) {
+      const sinkY = press * 9;
+      ctx.translate(cx, bottom + sinkY);
+      ctx.scale(1 + press * 0.060, 1 - press * 0.110);
+      ctx.translate(-cx, -bottom);
+    } else {
+      ctx.translate(cx, bottom);
+      ctx.scale(1 + press * 0.006, 1 - press * 0.012);
+      ctx.translate(-cx, -bottom);
+    }
     drawSprite(ctx, img, R.x, R.y, R.w, R.h);
+
     for (const k of this.keys) {
       const p = clamp(k.press, this.profile.minPress, this.travel) / Math.max(0.001, this.travel);
       if (p < 0.04) continue;
       const rect = k.part;
-      // 작은 부품일수록 내려가는 깊이를 줄인다 (키 높이의 30% 를 넘지 않게)
-      const dz = Math.min(this.maxDepth * 1.35, Math.max(3, k.h * 0.30)) * p;
-      const _unused = 0;
+      if (rect.kind === 'whole') continue;
       const sx = R.x + rect.nx * R.w;
       const sy = R.y + rect.ny * R.h;
       const sw = rect.nw * R.w;
       const sh = rect.nh * R.h;
-      if (rect.kind === 'whole') {
-        // 한 덩어리로 눌리는 디자인 — 위에서 잡은 스쿼시가 이미 눌림을 보여 준다.
-        // 여기서는 윗면에 얕은 그늘만 더한다.
-        ctx.save();
-        roundRect(ctx, sx + sw * 0.10, sy + sh * 0.10, sw * 0.80, sh * 0.80, Math.min(sw, sh) * 0.2);
-        ctx.clip();
-        ctx.fillStyle = `rgba(70,44,66,${0.10 * p})`;
-        ctx.fillRect(sx, sy, sw, sh);
-        ctx.restore();
-        continue;
-      }
-      const kr = Math.min(sw, sh) * 0.18;
+      /* v1.6.2 — 부품형(피아노·대왕키캡)은 8~12px 확실히 내려간다.
+         위쪽 홈은 진한 그늘로 덮어, 잘라 낸 조각 위에 다른 키가 겹쳐 보이는 느낌을 지운다. */
+      const sink = Math.min(12, 8 + 4 * p);
+      // ① 홈 — 키가 빠져나간 자리
+      const gr = ctx.createLinearGradient(0, sy - 1, 0, sy + sink);
+      gr.addColorStop(0, `rgba(34,22,36,${0.48 * p})`);
+      gr.addColorStop(0.55, `rgba(34,22,36,${0.30 * p})`);
+      gr.addColorStop(1, `rgba(34,22,36,${0.16 * p})`);
+      ctx.fillStyle = gr;
+      ctx.fillRect(sx, sy - 1, sw, sink + 1);
+      // ② 조각 — 제자리로 내려간 사각형 안에서만
       ctx.save();
-      roundRect(ctx, sx - 1.2, sy - 1.2, sw + 2.4, sh + dz + 3, kr);
+      ctx.beginPath();
+      ctx.rect(sx, sy + sink, sw, Math.max(2, sh - sink));
       ctx.clip();
-      // 내려간 키 조각
-      drawSprite(ctx, img, R.x, R.y + dz, R.w, R.h);
-      // 홈 — 키가 내려가 드러난 어두운 자리 (조각 위에 덮어야 위칸이 보이지 않는다)
-      const gap = ctx.createLinearGradient(0, sy - 1.2, 0, sy + dz + 2);
-      gap.addColorStop(0, `rgba(44,32,46,${0.55 * p})`);
-      gap.addColorStop(1, `rgba(44,32,46,${0.24 * p})`);
-      ctx.fillStyle = gap;
-      roundRect(ctx, sx + sw * 0.13, sy - 1.0, sw * 0.74, dz + 2.6, sw * 0.18);
-      ctx.fill();
-      ctx.fillStyle = `rgba(70,44,66,${0.06 * p})`;
-      roundRect(ctx, sx - 1.2, sy + dz, sw + 2.4, sh + 3, kr);
-      ctx.fill();
+      drawSprite(ctx, img, R.x, R.y + sink, R.w, R.h);
+      // 조각 윗면의 눌림 그늘
+      const fh = Math.min(7, sh * 0.26);
+      const gs = ctx.createLinearGradient(0, sy + sink, 0, sy + sink + fh);
+      gs.addColorStop(0, `rgba(34,22,36,${0.42 * p})`);
+      gs.addColorStop(1, 'rgba(34,22,36,0)');
+      ctx.fillStyle = gs;
+      ctx.fillRect(sx, sy + sink, sw, fh);
+      // 조각 아래쪽 — 바닥에 닿은 자리의 밝은 선 (타격감)
+      ctx.fillStyle = `rgba(255,255,255,${0.20 * p})`;
+      ctx.fillRect(sx, sy + sh - Math.max(1.5, sh * 0.05), sw, Math.max(1.5, sh * 0.05));
       ctx.restore();
+      // ③ 홈 아래 모서리의 밝은 턱 — 홈과 조각의 경계를 부드럽게
+      ctx.fillStyle = `rgba(255,255,255,${0.16 * p})`;
+      ctx.fillRect(sx, sy + sink - 1, sw, 1);
     }
     ctx.restore();
+
+    /* v1.6.2 — 눌린 자리에서 퍼지는 물결 링 (부품형은 그 키 둘레, 한 덩어리는 손끝 둘레) */
+    if (press > 0.05) {
+      const pt = this._pressPt;
+      const t = this.t || 0;
+      const age = pt ? clamp(t - pt.t, 0, 0.5) : 0.5;
+      const k = age / 0.5;
+      let bx = pt ? pt.x : cx;
+      let by = pt ? pt.y : R.y + R.h * 0.5;
+      let r0 = R.w * 0.05;
+      let r1 = R.w * 0.13;
+      // 부품형이면 눌린 키의 아래쪽 가운데에서 퍼진다
+      let kw = 0;
+      for (const kk of this.keys) {
+        const p = clamp(kk.press, this.profile.minPress, this.travel) / Math.max(0.001, this.travel);
+        if (p > 0.05 && kk.part.kind !== 'whole') {
+          kw = kk.part.nw * R.w;
+          bx = R.x + (kk.part.nx + kk.part.nw * 0.5) * R.w;
+          by = R.y + (kk.part.ny + kk.part.nh) * R.h;
+          r0 = kw * 0.34;
+          r1 = kw * 0.78;
+          break;
+        }
+      }
+      const rr = r0 + (r1 - r0) * k;
+      const al = Math.min(1, press * 1.4);
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(bx, by, rr, rr * 0.66, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255,255,255,${0.5 * (1 - k) * al})`;
+      ctx.lineWidth = 2.4 * (1 - k) + 0.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(bx, by, rr * 1.55, rr * 1.05, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255,255,255,${0.22 * (1 - k) * al})`;
+      ctx.lineWidth = 1.4 * (1 - k) + 0.35;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // v1.6.2 — 만두 클리커의 김 — 원화 위에 매 프레임 피어오른다
+    if (this.specialId === 'mandu') {
+      this._drawSteam(ctx, R.x + R.w * 0.47, R.y + R.h * 0.185, R.w * 0.92);
+    }
     if (t0) {
       const dt = performance.now() - t0;
       this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
     }
+  }
+
+  /* v1.6.2 — 김이 피어오르는 애니메이션.
+     줄기마다 태어나 상승 → 퍼짐 → 사라짐을 반복한다. 매 프레임 계산만 하고 배열을 만들지 않아
+     60fps 예산을 거의 쓰지 않는다(줄기 5개 × 베지어 1개). */
+  _drawSteam(ctx, x, y, s) {
+    const t = this.t || 0;
+    const n = 6;
+    const rise = s * 0.26;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const speed = 0.26 + (i % 3) * 0.045;
+      const ph = (t * speed + i * 0.21) % 1;
+      // 0→0.18 살아나고, 0.75→1 사라진다
+      const fade = Math.min(1, ph / 0.18) * Math.min(1, (1 - ph) / 0.28);
+      if (fade <= 0.01) continue;
+      const bx = x + (i - (n - 1) / 2) * s * 0.072 + Math.sin(ph * 3.1 + i * 1.7) * s * 0.016;
+      const yy = y - ph * rise;
+      const sway = Math.sin(ph * 5.8 + i * 2.1) * s * 0.030;
+      const len = s * (0.085 + 0.075 * ph);
+      const w = Math.max(1.6, s * (0.014 + 0.020 * ph));
+      // 세 겹 — 가는 심 + 중간 번짐 + 넓고 옅은 안개
+      for (let k = 0; k < 3; k++) {
+        const lw = w * (1 + k * 1.9);
+        const al = (0.26 - k * 0.07) * fade;
+        if (al <= 0.01) continue;
+        ctx.strokeStyle = `rgba(255,255,255,${al})`;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.moveTo(bx, yy);
+        ctx.bezierCurveTo(
+          bx + sway * (1 + k * 0.2), yy - len * 0.36,
+          bx - sway * 1.6, yy - len * 0.70,
+          bx + sway * 2.1, yy - len,
+        );
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   /** v1.6.1 — ?art=proc 전환 시 배치를 다시 잡는다 */
