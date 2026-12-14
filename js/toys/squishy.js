@@ -166,7 +166,12 @@ const SHAPES = {
     return 0.985 / k;
   },
   pudding: (a) => 1 + 0.135 * Math.sin(a),
-  poop: (a) => 1 + 0.10 * Math.sin(a) + 0.018 * Math.cos(3 * a),
+  poop: (a) => {
+    // 아래로 갈수록 넓어지는 3단 — 단 경계에서 살짝 계단
+    const y = Math.sin(a);
+    const sig = (v, c, w) => 1 / (1 + Math.exp(-(v - c) / w));
+    return 0.86 + 0.10 * sig(y, -0.14, 0.05) + 0.08 * sig(y, 0.30, 0.05);
+  },
   rock: (a) => 1 + 0.030 * Math.sin(3 * a + 1.1) + 0.026 * Math.sin(5 * a + 2.3) + 0.016 * Math.sin(7 * a + 0.6),
   potato: (a) => 1 + 0.105 * Math.cos(2 * a) + 0.030 * Math.cos(a) - 0.02 * Math.sin(a),
 };
@@ -1288,86 +1293,93 @@ export class Squishy {
 
   /* ── v1.7.1 추가 디자인 장식 ──────────────────────── */
 
-  /* 만두 슬라임 — 꼭대기 매듭에서 부드럽게 말려 퍼진 주름 */
+  /* 만두 슬라임 — 꼭대기를 여민 자리(앞쪽 이음선)와 매듭, 그 아래로 늘어진 살 */
   _drawDumplingPleats(ctx, cx, cy, R, pts, T) {
     const top = pts.reduce((a, b) => (b.y < a.y ? b : a), pts[0]);
     const ax = (top.x + cx) / 2;
-    const ay = top.y + R * 0.085;
+    const ay = top.y + R * 0.075;
     const deep = T.deep;
+    const rgy = ay + R * 0.34;
+    const rx = R * 0.56;
+    const ry = R * 0.20;
+    const ringAt = (th, k = 1) => {
+      const wob = 1 + 0.030 * Math.sin(th * 6 + 0.4);
+      return [ax + Math.cos(th) * rx * wob * k, rgy + Math.sin(th) * ry * wob * k];
+    };
     ctx.save();
     closedSpline(ctx, pts);
     ctx.clip();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    const n = 10;
-    for (let i = 0; i < n; i++) {
-      const th = -Math.PI + 0.36 + (i / (n - 1)) * (Math.PI - 0.72);
-      const ex = ax + Math.cos(th) * R * 0.90;
-      const ey = cy + Math.sin(th) * R * 0.84;
-      const mx = ax + Math.cos(th + 0.13) * R * 0.48;
-      const my = ay + Math.sin(th + 0.13) * R * 0.44;
-      // 골 — 넓고 옅은 그늘 + 가는 진한 선
+    // 앞쪽 이음선 — 반원 호로만 그어 '판'이 아니라 '여민 자국'으로 보이게
+    const A0 = 0.10 * Math.PI;
+    const A1 = 0.90 * Math.PI;
+    for (const [k, col, wd, dy] of [
+      [1.00, rgba(mix(deep, '#8f4258', 0.25), 0.30), 0.028, 0],
+      [0.96, 'rgba(255,255,255,0.40)', 0.020, -R * 0.012],
+    ]) {
       ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.quadraticCurveTo(mx, my, ex, ey);
-      ctx.strokeStyle = rgba(deep, 0.17);
-      ctx.lineWidth = Math.max(2, R * 0.080);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.quadraticCurveTo(mx, my, ex, ey);
-      ctx.strokeStyle = rgba(mix(deep, '#8f4258', 0.30), 0.30);
-      ctx.lineWidth = Math.max(1.2, R * 0.024);
-      ctx.stroke();
-      // 마루 — 골 사이의 볼록한 살 (반 간격 비켜서)
-      const th2 = th + 0.16;
-      const rx = ax + Math.cos(th2) * R * 0.64;
-      const ry = ay + Math.sin(th2) * R * 0.56;
-      const mx2 = ax + Math.cos(th2 + 0.13) * R * 0.34;
-      const my2 = ay + Math.sin(th2 + 0.13) * R * 0.30;
-      ctx.beginPath();
-      ctx.moveTo(ax + Math.cos(th2) * R * 0.10, ay + Math.sin(th2) * R * 0.09);
-      ctx.quadraticCurveTo(mx2, my2, rx, ry);
-      ctx.strokeStyle = 'rgba(255,255,255,0.50)';
-      ctx.lineWidth = Math.max(1.5, R * 0.050);
+      const [sx, sy] = ringAt(A0, k);
+      ctx.moveTo(sx, sy + dy);
+      for (let i = 1; i <= 30; i++) {
+        const [x, y] = ringAt(A0 + ((A1 - A0) * i) / 30, k);
+        ctx.lineTo(x, y + dy);
+      }
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(1.2, R * wd);
       ctx.stroke();
     }
 
-    // 테두리 쪽 잔주름 — 살짝 모인 자국
-    ctx.beginPath();
-    for (let i = 0; i <= 26; i++) {
-      const a = -Math.PI + 0.22 + (i / 26) * (Math.PI - 0.44);
-      const rr = R * (0.985 + Math.sin(i * 1.7) * 0.008);
-      const x = ax + Math.cos(a) * rr;
-      const y = cy + Math.sin(a) * rr * 0.945;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    // 이음선에서 위(매듭)로 모인 주름 — 부드러운 골
+    for (let i = 0; i < 7; i++) {
+      const th = A0 + 0.06 + (i / 6) * (A1 - A0 - 0.12);
+      const [x0, y0] = ringAt(th, 1.0);
+      const x1 = ax + Math.cos(th) * rx * 0.34;
+      const y1 = ay + R * 0.10;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo((x0 + x1) / 2 + (x1 - x0) * 0.05, (y0 + y1) / 2, x1, y1);
+      ctx.strokeStyle = rgba(deep, 0.15);
+      ctx.lineWidth = Math.max(1.4, R * 0.040);
+      ctx.stroke();
     }
-    ctx.strokeStyle = rgba(deep, 0.16);
-    ctx.lineWidth = Math.max(1.2, R * 0.022);
-    ctx.stroke();
+
+    // 이음선 아래로 늘어진 살 — 짧은 골
+    for (let i = 0; i < 6; i++) {
+      const th = A0 + 0.12 + (i / 5) * (A1 - A0 - 0.24);
+      const [x0, y0] = ringAt(th, 1.02);
+      const x1 = ax + Math.cos(th) * rx * 1.30;
+      const y1 = rgy + Math.sin(th) * ry * 2.35;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + R * 0.03, x1, y1);
+      ctx.strokeStyle = rgba(deep, 0.11);
+      ctx.lineWidth = Math.max(1.4, R * 0.040);
+      ctx.stroke();
+    }
 
     // 매듭 아래 그림자
-    ellipseGrad(ctx, ax, ay + R * 0.04, R * 0.30, R * 0.12, [
-      [0, rgba(deep, 0.26)],
-      [0.6, rgba(deep, 0.10)],
+    ellipseGrad(ctx, ax, ay + R * 0.05, R * 0.24, R * 0.10, [
+      [0, rgba(deep, 0.22)],
+      [0.6, rgba(deep, 0.08)],
       [1, rgba(deep, 0)],
     ]);
-    // 가운데 모인 매듭
-    const kg = ctx.createRadialGradient(ax - R * 0.04, ay - R * 0.05, R * 0.01, ax, ay, R * 0.15);
+    // 꼭대기 매듭
+    const kg = ctx.createRadialGradient(ax - R * 0.035, ay - R * 0.045, R * 0.01, ax, ay, R * 0.14);
     kg.addColorStop(0, '#fffdfd');
     kg.addColorStop(0.6, '#ffe7ed');
     kg.addColorStop(1, mix(T.c3, '#ffffff', 0.40));
     ctx.fillStyle = kg;
     ctx.beginPath();
-    ctx.ellipse(ax, ay, R * 0.135, R * 0.098, 0, 0, TAU);
+    ctx.ellipse(ax, ay, R * 0.125, R * 0.092, 0, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = rgba(deep, 0.18);
+    ctx.strokeStyle = rgba(deep, 0.16);
     ctx.lineWidth = Math.max(1, R * 0.010);
     ctx.stroke();
-    ellipseGrad(ctx, ax - R * 0.042, ay - R * 0.040, R * 0.065, R * 0.038, [
+    ellipseGrad(ctx, ax - R * 0.038, ay - R * 0.036, R * 0.060, R * 0.035, [
       [0, 'rgba(255,255,255,0.95)'],
-      [0.6, 'rgba(255,255,255,0.34)'],
+      [0.6, 'rgba(255,255,255,0.32)'],
       [1, 'rgba(255,255,255,0)'],
     ]);
     ctx.restore();

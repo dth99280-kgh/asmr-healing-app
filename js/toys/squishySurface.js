@@ -373,7 +373,7 @@ function aurora(ctx, c, R) {
 /* ── 8. 똥 — 갈색 소프트아이스크림 소용돌이 ─────────────────
    아래로 갈수록 넓어지는 3단 — 단마다 밝은 윗면과 그 아래 그늘. */
 function poop(ctx, c, R) {
-  const tiers = [[-0.44, 0.60], [-0.04, 0.84], [0.40, 0.99]];
+  const tiers = [[-0.60, 0.70], [-0.14, 0.90], [0.30, 1.00]];
   const edge = (yy, k, w) => {
     const arr = [];
     for (let i = 0; i <= 26; i++) {
@@ -396,21 +396,21 @@ function poop(ctx, c, R) {
     const y0 = c + ty * R;
     // 단의 볼록한 윗면 — 밝은 테, 그 바로 아래 진한 그늘선
     line(edge(y0, 0.20, w));
-    ctx.strokeStyle = 'rgba(255,232,204,0.62)';
-    ctx.lineWidth = Math.max(1.6, R * 0.040);
+    ctx.strokeStyle = 'rgba(255,232,204,0.40)';
+    ctx.lineWidth = Math.max(1.4, R * 0.030);
     ctx.stroke();
     line(edge(y0 + R * 0.055, 0.215, w));
-    ctx.strokeStyle = 'rgba(56,28,12,0.42)';
-    ctx.lineWidth = Math.max(1.6, R * 0.055);
+    ctx.strokeStyle = 'rgba(52,26,11,0.52)';
+    ctx.lineWidth = Math.max(1.6, R * 0.062);
     ctx.stroke();
     // 그 아래로 지는 그늘 — 위 단에 가려진 자리
     const top = edge(y0 + R * 0.012, 0.20, w);
     const bot = edge(y0 + R * 0.24, 0.26, w * 0.985).reverse();
     line(top.concat(bot), true);
     const g = ctx.createLinearGradient(0, y0, 0, y0 + R * 0.30);
-    g.addColorStop(0, 'rgba(56,28,12,0.50)');
-    g.addColorStop(0.42, 'rgba(66,34,16,0.30)');
-    g.addColorStop(0.78, 'rgba(74,40,20,0.10)');
+    g.addColorStop(0, 'rgba(50,24,10,0.58)');
+    g.addColorStop(0.42, 'rgba(62,32,14,0.34)');
+    g.addColorStop(0.78, 'rgba(72,38,18,0.12)');
     g.addColorStop(1, 'rgba(78,44,22,0)');
     ctx.fillStyle = g;
     ctx.fill();
