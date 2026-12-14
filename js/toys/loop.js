@@ -798,24 +798,24 @@ export class HealingLoop {
       ctx.fill();
     }
     const fx = w * 0.5;
-    const flare = 1 + this.flare * 0.22;
+    const flare = 1 + this.flare * 0.18;
+    const pulse = 1 + Math.sin(this.t * 3.1) * 0.05 + Math.sin(this.t * 7.7) * 0.03;
     // 불빛 — 화면 전체에 따뜻한 기운
-    const pulse = 1 + Math.sin(this.t * 3.1) * 0.04 + Math.sin(this.t * 7.7) * 0.02;
-    glow(ctx, fx, gy - h * 0.10, Math.min(w, h) * 0.72 * flare, '#ff9a54', 0.26 * pulse, 0);
-    // 불꽃 겹 — 뒤에서 앞으로
-    const layers = [
-      { n: 7, hh: h * 0.30, ww: w * 0.20, hue: ['rgba(255,126,58,.75)', 'rgba(255,168,80,.62)', 'rgba(255,208,132,0)'], a: 0.85 },
-      { n: 5, hh: h * 0.23, ww: w * 0.15, hue: ['rgba(255,176,72,.9)', 'rgba(255,214,120,.8)', 'rgba(255,240,190,0)'], a: 0.9 },
-      { n: 3, hh: h * 0.15, ww: w * 0.09, hue: ['rgba(255,226,150,.95)', 'rgba(255,248,214,.9)', 'rgba(255,255,255,0)'], a: 0.95 },
+    glow(ctx, fx, gy - h * 0.13, Math.min(w, h) * 0.78 * flare, '#ff9a54', 0.22 * pulse, 0);
+    // 불꽃 세 겹 — 뒤(주황) → 앞(노랑). 'lighter' 로 겹치되 alpha 를 낮게 유지한다
+    const tiers = [
+      { n: 5, hh: 0.34, ww: 0.26, c: ['rgba(255,132,66,.55)', 'rgba(255,108,48,.40)', 'rgba(255,90,40,0)'], a: 0.55 },
+      { n: 4, hh: 0.25, ww: 0.19, c: ['rgba(255,176,88,.55)', 'rgba(255,150,64,.42)', 'rgba(255,140,60,0)'], a: 0.5 },
+      { n: 2, hh: 0.16, ww: 0.10, c: ['rgba(255,228,158,.52)', 'rgba(255,210,132,.40)', 'rgba(255,196,110,0)'], a: 0.45 },
     ];
-    for (const L of layers) {
+    for (const L of tiers) {
       for (let i = 0; i < L.n; i++) {
         const ph = i * 2.1 + L.n;
-        const sway = Math.sin(this.t * (2.4 + i * 0.3) + ph) * w * 0.018;
-        const hh = L.hh * (0.72 + 0.28 * Math.sin(this.t * (4 + i * 0.6) + ph)) * flare;
-        const ww = L.ww * (0.7 + 0.5 * ((i % 3) / 2));
-        const bx = fx + (i - (L.n - 1) / 2) * w * 0.035 + sway;
-        this._flame(ctx, bx, gy + h * 0.005, ww, hh, L.hue, L.a);
+        const sway = Math.sin(this.t * (2.4 + i * 0.3) + ph) * w * 0.020;
+        const hh = h * L.hh * (0.78 + 0.22 * Math.sin(this.t * (4 + i * 0.6) + ph)) * flare;
+        const ww = w * L.ww * (0.78 + 0.4 * ((i % 3) / 2));
+        const bx = fx + (i - (L.n - 1) / 2) * w * 0.045 + sway;
+        this._flame(ctx, bx, gy + h * 0.006, ww, hh, L.c, L.a);
       }
     }
     // 장작 위 잔불

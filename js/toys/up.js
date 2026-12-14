@@ -265,59 +265,75 @@ export class MalangUp {
     const hh = p.h * (sq ? 0.92 : 1);
     const x = p.x - p.w / 2;
     const y = p.y + (p.h - hh);
+    const white = p.tone > 0.82;
     // 그림자
     softShadow(ctx, p.x, p.y + p.h * 1.05, p.w * 0.48, p.h * 0.22, 0.22);
-    // 초콜릿 몸통
+    // 몸통 — 초콜릿(진한 갈색) 또는 화이트 초콜릿
     const g = ctx.createLinearGradient(x, y, x, y + hh);
-    if (p.tone > 0.66) { g.addColorStop(0, '#f7ead4'); g.addColorStop(0.5, '#f0dfc2'); g.addColorStop(1, '#dcc6a4'); }
-    else if (p.tone > 0.33) { g.addColorStop(0, '#c58a5f'); g.addColorStop(0.45, '#a96e46'); g.addColorStop(1, '#8a573a'); }
-    else { g.addColorStop(0, '#8f6a4e'); g.addColorStop(0.5, '#6f4c38'); g.addColorStop(1, '#573b2c'); }
+    if (white) {
+      g.addColorStop(0, '#fffaf2');
+      g.addColorStop(0.42, '#f6e6cf');
+      g.addColorStop(1, '#ddc4a4');
+    } else if (p.tone > 0.45) {
+      g.addColorStop(0, '#b07a4f');
+      g.addColorStop(0.38, '#8d5a37');
+      g.addColorStop(1, '#5f3a24');
+    } else {
+      g.addColorStop(0, '#8a5c3c');
+      g.addColorStop(0.4, '#6b4229');
+      g.addColorStop(1, '#43291a');
+    }
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(x, y, p.w, hh, Math.min(9, hh * 0.35)) : ctx.rect(x, y, p.w, hh);
+    ctx.roundRect ? ctx.roundRect(x, y, p.w, hh, Math.min(9, hh * 0.30)) : ctx.rect(x, y, p.w, hh);
     ctx.fill();
-    // 위쪽 하이라이트
-    ctx.fillStyle = 'rgba(255,255,255,.34)';
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(x + p.w * 0.06, y + hh * 0.10, p.w * 0.88, hh * 0.20, hh * 0.12)
-      : ctx.rect(x + p.w * 0.06, y + hh * 0.10, p.w * 0.88, hh * 0.20);
-    ctx.fill();
-    // 2×3 칸 홈 — 초콜릿 바처럼 네모 반듯하게
+    // 2×3 칸 홈 — 위(어두움) → 아래(밝음) 베벨
     const cols = 3, rows = 2;
-    const pad = Math.max(4, hh * 0.08);
+    const pad = Math.max(4, hh * 0.075);
     const cw = (p.w - pad * 2) / cols;
     const chh = (hh - pad * 2) / rows;
-    const rr = Math.min(cw, chh) * 0.22;
+    const rr = Math.min(cw, chh) * 0.20;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const bx = x + pad + c * cw;
         const by = y + pad + r * chh;
-        const iw = cw * 0.84, ih = chh * 0.82;
+        const iw = cw * 0.84, ih = chh * 0.78;
         const ix = bx + (cw - iw) / 2, iy = by + (chh - ih) / 2;
-        // 홈 (어두운 바닥)
-        ctx.fillStyle = 'rgba(52,28,16,.22)';
+        // 홈 바닥
+        ctx.fillStyle = white ? 'rgba(176,140,100,.34)' : 'rgba(38,20,10,.40)';
         ctx.beginPath();
         ctx.roundRect ? ctx.roundRect(ix, iy, iw, ih, rr) : ctx.rect(ix, iy, iw, ih);
         ctx.fill();
-        // 홈 아래쪽 그림자
-        ctx.fillStyle = 'rgba(0,0,0,.10)';
+        // 홈 아래쪽 밝은 면 (빛이 스며든 가장자리)
+        ctx.fillStyle = white ? 'rgba(255,255,255,.55)' : 'rgba(255,206,150,.22)';
         ctx.beginPath();
-        ctx.roundRect ? ctx.roundRect(ix, iy + ih * 0.52, iw, ih * 0.48, rr) : ctx.rect(ix, iy + ih * 0.52, iw, ih * 0.48);
-        ctx.fill();
-        // 홈 위쪽 광택
-        ctx.fillStyle = 'rgba(255,255,255,.20)';
-        ctx.beginPath();
-        ctx.roundRect ? ctx.roundRect(ix + iw * 0.06, iy + ih * 0.10, iw * 0.88, ih * 0.26, rr * 0.7)
-          : ctx.rect(ix + iw * 0.06, iy + ih * 0.10, iw * 0.88, ih * 0.26);
+        if (ctx.roundRect) ctx.roundRect(ix, iy + ih * 0.62, iw, ih * 0.38, [0, 0, rr, rr]);
+        else ctx.rect(ix, iy + ih * 0.62, iw, ih * 0.38);
         ctx.fill();
       }
     }
-    // 아래 모서리에 두께감
-    ctx.fillStyle = 'rgba(30,16,10,.16)';
+    // 윗면 광택 — 초콜릿 바의 반들거림
+    const gloss = ctx.createLinearGradient(x, y, x, y + hh * 0.42);
+    gloss.addColorStop(0, 'rgba(255,255,255,.42)');
+    gloss.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gloss;
     ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(x + p.w * 0.01, y + hh * 0.86, p.w * 0.98, hh * 0.14, Math.min(9, hh * 0.3))
-      : ctx.rect(x + p.w * 0.01, y + hh * 0.86, p.w * 0.98, hh * 0.14);
+    ctx.roundRect ? ctx.roundRect(x + p.w * 0.02, y + hh * 0.02, p.w * 0.96, hh * 0.36, Math.min(8, hh * 0.26))
+      : ctx.rect(x + p.w * 0.02, y + hh * 0.02, p.w * 0.96, hh * 0.36);
     ctx.fill();
+    // 아래 모서리 두께
+    ctx.fillStyle = white ? 'rgba(150,116,80,.22)' : 'rgba(20,10,6,.22)';
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(x + p.w * 0.012, y + hh * 0.88, p.w * 0.976, hh * 0.12, Math.min(8, hh * 0.28))
+      : ctx.rect(x + p.w * 0.012, y + hh * 0.88, p.w * 0.976, hh * 0.12);
+    ctx.fill();
+    // 테두리
+    ctx.strokeStyle = white ? 'rgba(255,255,255,.6)' : 'rgba(255,214,170,.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(x + 0.5, y + 0.5, p.w - 1, hh - 1, Math.min(9, hh * 0.30))
+      : ctx.rect(x + 0.5, y + 0.5, p.w - 1, hh - 1);
+    ctx.stroke();
   }
 
   _ball(ctx) {
