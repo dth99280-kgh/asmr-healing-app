@@ -461,7 +461,7 @@ export function renderSettings(root) {
     </div>
 
     <div class="about">
-      <b>몽글꾹 v1.7.1</b> · 9종 + 도파민존 18종 + 나만의 커스텀 · 무료 · 로그인 없이<br>
+      <b>몽글꾹 v1.7.2</b> · 9종 + 도파민존 18종 + 나만의 커스텀 · 무료 · 로그인 없이<br>
       기록과 고른 사진은 이 기기에만 저장되고, 오프라인에서도 동작해요.<br>
       <span style="opacity:.9">소리를 들으며 천천히 숨을 골라보세요.</span>
     </div>

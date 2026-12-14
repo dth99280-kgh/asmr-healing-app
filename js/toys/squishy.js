@@ -9,6 +9,7 @@ import {
 } from '../draw.js';
 import { emit } from './act.js';
 import { paintSurface } from './squishySurface.js';
+import { paintSurface2 } from './squishySurface2.js';
 
 export const SQUISHY_THEMES = [
   {
@@ -31,21 +32,30 @@ export const SQUISHY_THEMES = [
     c1: '#fffbfd', c2: '#ffdbe8', c3: '#ffb4cb', deep: '#f094b2', shadow: '#dd7d9a',
     cheek: '#ff7d9e', eye: '#7a3f56', deco: 'sprinkle',
   },
-  /* v1.3.6 — 이름 붙은 디자인 */
+  /* v1.3.6 — 이름 붙은 디자인.
+     v1.7.2 — 네 종을 레퍼런스 형태로 보정: 감자빵=노란 감자, 수박 샤베트=진한 빨강 수박 공,
+     비누 크런치=흰 비누 타원 바, 버터=버터 스틱(포장지 띠 + BUTTER 라벨).
+     id·이름·순서는 그대로 — 사용자의 수집·커스텀 설정을 보존한다. */
   {
-    id: 'gamja', name: '감자빵', swatch: 'linear-gradient(150deg,#fffaf0,#e3c184)',
-    c1: '#fffcf3', c2: '#f7e3bd', c3: '#e3c184', deep: '#c9a05e', shadow: '#b98c4c',
-    cheek: '#ffae83', eye: '#6b4a34', deco: 'cream', gloss: 0.9,
+    id: 'gamja', name: '감자빵', swatch: 'linear-gradient(150deg,#fffbdc,#e8cf72)',
+    c1: '#fffef0', c2: '#fbf0b4', c3: '#f0dc85', deep: '#d9bf5e', shadow: '#bfa348',
+    cheek: '#ffae83', eye: '#6b4a34', surface: 'gamjabang', shape: 'gamja',
+    gloss: 0.78, spec: 0.82, grainMul: 1.05, sssMul: 0.85, bg: 'autumn',
+    stops: [[0, '#fffde8'], [0.20, '#fdf6c6'], [0.52, '#f6e79e'], [0.80, '#ecd67e'], [1, '#dcc266']],
   },
   {
-    id: 'melon', name: '수박 샤베트', swatch: 'linear-gradient(150deg,#fff6f7,#f78ba0)',
-    c1: '#fff8f9', c2: '#ffd2da', c3: '#f78ba0', deep: '#dc5f7c', shadow: '#c74f6a',
-    cheek: '#ff7f98', eye: '#4d3a4a', deco: 'sprinkle', gloss: 1.15,
+    id: 'melon', name: '수박 샤베트', swatch: 'linear-gradient(150deg,#ff8f9f,#b3203c)',
+    c1: '#ff98a6', c2: '#f26279', c3: '#e0455f', deep: '#bc2c46', shadow: '#9c2038',
+    cheek: '#ff9fb0', eye: '#4d222c', surface: 'melon',
+    gloss: 1.32, spec: 1.14, grainMul: 0.55, sssMul: 0.75, rimMul: 0.75, bg: 'watermelon',
+    stops: [[0, '#ff9aa8'], [0.18, '#f97189'], [0.48, '#ea4f6b'], [0.78, '#d33754'], [1, '#b22641']],
   },
   {
-    id: 'soapcrunch', name: '비누 크런치', swatch: 'linear-gradient(150deg,#fdfbff,#c9c2e0)',
-    c1: '#fefcff', c2: '#e8e3f5', c3: '#c9c2e0', deep: '#a49bc4', shadow: '#8f86b0',
-    cheek: '#ffc0d0', eye: '#4a4258', deco: 'sprinkle', gloss: 1.25,
+    id: 'soapcrunch', name: '비누 크런치', swatch: 'linear-gradient(150deg,#ffffff,#ded9ee)',
+    c1: '#ffffff', c2: '#fbfaff', c3: '#efedf7', deep: '#cfc9e2', shadow: '#b3adc9',
+    cheek: '#ffc0d0', eye: '#4a4258', surface: 'soap', shape: 'soap',
+    gloss: 1.35, spec: 1.18, grainMul: 0.40, sssMul: 1.15, bg: 'pastel',
+    stops: [[0, '#ffffff'], [0.22, '#fdfcff'], [0.55, '#f6f4fc'], [0.82, '#eae7f5'], [1, '#ddd8ed']],
   },
   /* v1.5.0 2단계 — 말랑이 새 디자인 4종 (deco = 몸통 위에 실제로 그리는 표면 디테일) */
   {
@@ -55,8 +65,10 @@ export const SQUISHY_THEMES = [
   },
   {
     id: 'butter', name: '버터', swatch: 'linear-gradient(150deg,#fffdf0,#ffdf94)',
-    c1: '#fffefa', c2: '#fff3cf', c3: '#ffdf94', deep: '#e0b45c', shadow: '#c9a04c',
-    cheek: '#ffab8a', eye: '#7d5a2a', deco: 'swirl', gloss: 1.2, bg: 'butter',
+    c1: '#fffef6', c2: '#fff0c0', c3: '#ffdb85', deep: '#ddab48', shadow: '#c39638',
+    cheek: '#ffab8a', eye: '#7d5a2a', surface: 'butterstick', shape: 'butterstick',
+    gloss: 1.18, spec: 1.05, grainMul: 0.8, sssMul: 0.95, bg: 'butter',
+    stops: [[0, '#fffdf0'], [0.22, '#fff4c6'], [0.55, '#ffe49a'], [0.82, '#f8d57d'], [1, '#e9c063']],
   },
   {
     id: 'catpaw', name: '고양이 발바닥', swatch: 'linear-gradient(150deg,#fff8f5,#f6c9cc)',
@@ -158,6 +170,13 @@ export const SQUISHY_THEMES = [
    각도 a: x = cos(a), y = sin(a) (y는 아래로). 1이면 둥근 공.
    물리(스프링·당김)는 그대로 두고 쉬는 모양만 바꾼다. */
 const SQ = (v) => v * v;
+/* v1.7.2 — 둥근 사각 '바(bar)' 프로필. ax/ay = 가로·세로 반지름 배율, n = 모서리 각짐 */
+const barProfile = (a, n, ax, ay) => {
+  const c = Math.abs(Math.cos(a)) / ax;
+  const s = Math.abs(Math.sin(a)) / ay;
+  const k = Math.pow(Math.pow(c, n) + Math.pow(s, n), 1 / n) || 1;
+  return 0.985 / k;
+};
 const SHAPES = {
   mango: (a) => 1 + 0.070 * Math.sin(a) + 0.028 * Math.cos(2 * a),
   cube: (a) => {
@@ -174,6 +193,11 @@ const SHAPES = {
   },
   rock: (a) => 1 + 0.030 * Math.sin(3 * a + 1.1) + 0.026 * Math.sin(5 * a + 2.3) + 0.016 * Math.sin(7 * a + 0.6),
   potato: (a) => 1 + 0.105 * Math.cos(2 * a) + 0.030 * Math.cos(a) - 0.02 * Math.sin(a),
+  /* v1.7.2 — 기존 4종 보정 */
+  gamja: (a) => 1 + 0.085 * Math.cos(2 * a + 0.55) + 0.030 * Math.cos(3 * a + 1.9)
+    + 0.016 * Math.sin(5 * a + 0.6),
+  soap: (a) => barProfile(a, 3.0, 1.26, 0.80),
+  butterstick: (a) => barProfile(a, 4.4, 1.30, 0.80),
 };
 
 /** 프로필의 최대·최소 배율과 면적 배율(원 대비)을 한 번만 계산 */
@@ -836,8 +860,8 @@ export class Squishy {
       const sctx = resizeLayer(this.shadow, sw, sh, ss);
       this._paintShadow(sctx, sw, sh, T, V);
 
-      /* 몸통 텍스처 */
-      const S = R * 2.6;
+      /* 몸통 텍스처 — 넓은 바(비누·버터 스틱)는 캔버스를 조금 키워 잘림을 막는다 */
+      const S = R * 2.6 * Math.max(1, (this._shapeMax || 1) * 1.06);
       this.body = this.body || createLayer();
       const bctx = resizeLayer(this.body, S, S, ss);
       this._paintBody(bctx, S, T, V, ss);
@@ -939,7 +963,10 @@ export class Squishy {
     ctx.fillRect(0, 0, S, S);
 
     /* ①-c v1.7.1 — 테마 표면 무늬 (구멍·씨·캐러멜·소용돌이·자갈 …)를 몸통에 굽는다 */
-    if (T.surface && !this.texture) paintSurface(ctx, c, R, T);
+    if (T.surface && !this.texture) {
+      /* v1.7.2 — 비누·수박·버터 스틱·감자빵 표면은 squishySurface2.js 가 맡는다 */
+      if (!paintSurface2(ctx, c, R, T)) paintSurface(ctx, c, R, T);
+    }
 
     /* ①-b 사진 질감 (v1.3.8) — 원형·페더 마스크된 사진을 구 전체에 부드럽게 얹는다.
        아래 ②~⑪ 입체 광과 그늘은 사진 위에 그대로 쌓여 쫀득한 공 모양을 유지한다. */
@@ -1713,6 +1740,9 @@ export class Squishy {
       span: [+(bb.w / (2 * this.R)).toFixed(2), +(bb.h / (2 * this.R)).toFixed(2)],
       clipped: !!this.clipped,
       points: this.pts.length,
+      /* v1.7.2 — 쉬는 실루엣 진단: 프로필 이름과 각도별 반지름(반지름 대비) */
+      shape: this._shapeKey || '',
+      shapeRadii: this.pts.map((pt) => +(Math.hypot(pt.x, pt.y) / (this.R || 1)).toFixed(3)),
       R: Math.round(this.R),
       presses: this.pressCount,
       face: (() => { const f = this._faceStretch(); return [+f.sx.toFixed(3), +f.sy.toFixed(3)]; })(),

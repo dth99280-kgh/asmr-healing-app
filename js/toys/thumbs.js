@@ -82,7 +82,8 @@ export function designThumb(toyId, theme, size = 80) {
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.fill();
       ctx.restore();
-      const box = size * 0.94;
+      // v1.7.2 — 슬라임 원화는 가장자리에 페더가 구워져 있어 조금 크게 얹는다
+      const box = size * (toyId === 'slime' ? 1.06 : 0.94);
       drawSprite(ctx, img, mid - box / 2, mid - box / 2, box, box);
     } else if (toyId === 'wax') {
       const shp = WAX_SHAPES[theme.deco];

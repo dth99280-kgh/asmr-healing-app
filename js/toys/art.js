@@ -59,6 +59,32 @@ export const WAX_CENTER_FIX = {
   yuzu: [-0.0014, -0.0010],
 };
 
+/* v1.7.2 — 슬라임 원화 테두리 띠 색. tools/clean_slime.py 가 원화마다 잰 값으로,
+   원화 가장자리를 젤 색으로 이어 붙일 때 쓴다(원화를 다시 구으면 json도 함께 갱신). */
+export const SLIME_RIM = {
+  butter: '#dac68a',
+  cloud: '#d4e6ee',
+  grape: '#c08dd4',
+  grapejelly: '#85419c',
+  kiwi: '#c6d38d',
+  milktea: '#cbb49c',
+  mint: '#9edec4',
+  ocean: '#6db9bf',
+  peach: '#f7a78f',
+  pearl: '#ded6cd',
+  pearlcrunch: '#ecd5e8',
+  rainbow: '#e8cacc',
+  soda: '#a3dfea',
+  sorbet: '#eaa58c',
+  watermelon: '#e17a78',
+  waxbbu: '#efd8d4',
+};
+
+/** 슬라임 원화 테두리 색 — 없으면 null (호출부가 테마 색으로 대신한다) */
+export function slimeRim(id) {
+  return SLIME_RIM[id] || null;
+}
+
 const cache = new Map();
 
 let mode = 'sprite';

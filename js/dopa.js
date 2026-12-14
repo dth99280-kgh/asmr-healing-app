@@ -1,15 +1,17 @@
-/* dopa.js — v1.7.0 도파민존 18칸 타일 목록 (데이터 주도)
+/* dopa.js — v1.7.2 도파민존 18칸 타일 목록 (데이터 주도)
    레퍼런스 「말랑꾹」 도파민존 16칸을 읽은 순서 그대로 두고, 우리 고유 2칸을 뒤에 붙였다.
-   · 4번째 칸은 레퍼런스 캡처에서 스크롤바에 가려 이름을 확인하지 못해 우리 고유
-     「철판 아이스크림」을 임시로 넣었다. 이름이 밝혀지면 이 배열의 4번째 항목만 바꾸면 된다.
+   · v1.7.0에서 4번째 칸 이름을 못 읽어 임시로 넣었던 「철판 아이스크림」은, 레퍼런스
+     4번 칸이 「말랑 슈팅」으로 확인되면서(2026-12-15 12:06 캡처) 17번으로 옮겼다.
+   · 18번은 초코 구슬, 왁뿌볼 타일은 뺐다(왁뿌볼은 자체 탭이 있다).
    · art: [원화 폴더, 파일] — 허브 아이콘과 무대가 같은 그림을 쓴다. */
 
 export const DOPA_TILES = [
   { id: 'jump', name: '말랑 점프', sub: '탭해서 폴짝', kind: 'game', art: ['dopa', 'jump'], fresh: false },
   { id: 'up', name: '말랑 업', sub: '초콜릿 블록 오르기', kind: 'game', art: ['dopa', 'up'], fresh: true },
   { id: 'fly', name: '말랑 플라이', sub: '탭해서 날아올라요', kind: 'game', art: ['dopa', 'fly'], fresh: true },
-  /* ↓ 임시 자리 — 레퍼런스 4번 칸(초콜릿 구슬 그림, 이름은 스크롤바에 가려 미확인) */
-  { id: 'icecream', name: '철판 아이스크림', sub: '밀어서 말린 롤로', kind: 'game', art: ['dopa', 'icecream'], slot4: true },
+  /* ↓ v1.7.2 — 레퍼런스 4번 칸이 '말랑 슈팅'으로 확인됨(12-15 12:06 캡처).
+     임시로 넣었던 철판 아이스크림은 뒤(17번)로 옮겼다. */
+  { id: 'shooting', name: '말랑 슈팅', sub: '초콜릿 공으로 맞히기', kind: 'game', art: ['dopa', 'shooting'], fresh: true },
   { id: 'mic', name: '마이크 궁기', sub: '보풀을 손끝으로', kind: 'game', art: ['dopa', 'mic'], fresh: true },
   { id: 'ear', name: '귀 청소', sub: '면봉으로 보들보들', kind: 'game', art: ['dopa', 'ear'], fresh: true },
   { id: 'skin', name: '스킨케어', sub: '크림을 발라 문질러요', kind: 'game', art: ['dopa', 'skin'], fresh: true },
@@ -22,9 +24,9 @@ export const DOPA_TILES = [
   { id: 'jelly', name: '팔딱 젤리', sub: '탱글하게 눌러요', kind: 'game', art: ['slime', 'grapejelly'], fresh: false },
   { id: 'popit', name: '팝잇', sub: '톡톡 뽁뽁', kind: 'game', art: ['dopa', 'popit'], fresh: false },
   { id: 'epopit', name: '전자 팝잇', sub: '불 켜진 버블', kind: 'game', art: ['dopa', 'epopit'], fresh: true },
-  /* 우리 고유 2칸 */
+  /* 우리 고유 2칸 — v1.7.2에서 왁뿌볼 타일은 뻐고(자체 탭이 있다) 철판을 17번으로 당겼다 */
+  { id: 'icecream', name: '철판 아이스크림', sub: '밀어서 말린 롤로', kind: 'game', art: ['dopa', 'icecream'], own: true },
   { id: 'choco', name: '초코 구슬', sub: '구슬을 튕겨 깨요', kind: 'game', art: ['wax', 'choco'], own: true },
-  { id: 'wax', name: '왁뿌볼', sub: '톡톡 두드려 콰삭', kind: 'toy', toy: 'wax', art: ['wax', 'rainbow'], own: true },
 ];
 
 export function dopaTile(id) {

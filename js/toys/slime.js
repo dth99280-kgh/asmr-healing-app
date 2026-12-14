@@ -5,7 +5,9 @@ import {
   createLayer, resizeLayer, ellipseGrad, grainTile, grainOver, ART,
 } from '../draw.js';
 import { emit } from './act.js';
-import { spriteMode, sprite, spriteOK, drawSprite, SPRITE_IDS } from './art.js';
+import {
+  spriteMode, sprite, spriteOK, drawSprite, SPRITE_IDS, slimeRim,
+} from './art.js';
 
 export const SLIME_THEMES = [
   {
@@ -88,6 +90,11 @@ export const SLIME_THEMES = [
 
 const N = 28;
 const TAU = Math.PI * 2;
+
+/* v1.7.2 — 원화(스프라이트)를 몸통 타원에 맞추는 비율.
+   fit = 원화 한 변 대비 몸통 가로 지름 (2.12R 의 1.05배 여유),
+   aspect = 몸통 세로/가로 (0.80R / 1.06R) */
+const SPR = { fit: 2.46, aspect: 0.775 };
 
 /* v1.6.2 — 색 섞기. 보조 색을 골라 반죽하면 마블링이 생기고, 주무를수록 두 색이 섞여 든다. */
 const MIX_COLORS = [
@@ -1207,6 +1214,9 @@ export class Slime {
     const P = SLIME_STYLE[V] || SLIME_STYLE.B;
     const gloss = (T.gloss ?? 1) * P.gloss;
     const deepShade = mix(T.deep, '#6d5378', 0.24);
+    /* v1.7.2 — 원화가 있는 디자인은 원화 자체의 테두리 색을 젤과 잇는다 */
+    const hasSpr = spriteMode() && SPRITE_IDS.slime.includes(T.id) && spriteOK('slime', T.id);
+    const rimC = hasSpr ? (slimeRim(T.id) || T.c3) : T.c1;
 
     ctx.save();
     ctx.beginPath();
@@ -1273,9 +1283,11 @@ export class Slime {
     ctx.fillStyle = sss;
     ctx.fillRect(0, 0, S, S);
 
-    /* ⑦ 가장자리 투과 — 젤 테두리가 밝게 비치는 이중 윤곽 */
+    /* ⑦ 가장자리 투과 — 젤 테두리가 밝게 비치는 이중 윤곽.
+       v1.7.2 원화 경로에서는 흰 테가 도드라지므로 원화 테두리 색을 옅게 쓴다 */
+    const rimK = hasSpr ? 0.34 : 1;
     ctx.save();
-    ctx.strokeStyle = withAlpha(T.deep, 0.10);
+    ctx.strokeStyle = withAlpha(T.deep, 0.10 * rimK);
     ctx.lineWidth = Math.max(3, R * 0.10);
     ctx.beginPath();
     ctx.arc(c, c, R * 0.90, 0, TAU);
@@ -1283,27 +1295,40 @@ export class Slime {
     ctx.restore();
     const jg = ctx.createRadialGradient(c, c, R * 0.72, c, c, R * 1.04);
     jg.addColorStop(0, 'rgba(255,255,255,0)');
-    jg.addColorStop(0.70, withAlpha(T.c1, 0.10 * P.sss));
-    jg.addColorStop(0.92, withAlpha(T.c1, 0.26 * P.sss));
-    jg.addColorStop(1, withAlpha(T.c1, 0.06 * P.sss));
+    jg.addColorStop(0.70, withAlpha(rimC, 0.10 * P.sss * rimK));
+    jg.addColorStop(0.92, withAlpha(rimC, 0.26 * P.sss * rimK));
+    jg.addColorStop(1, withAlpha(rimC, 0.06 * P.sss * rimK));
     ctx.fillStyle = jg;
     ctx.fillRect(0, 0, S, S);
 
-    /* ⑦-b v1.6.1 — 원화 질감 (수박씨·진주·조개·키위씨 같은 실제 재질).
-       몸통은 그대로 두고 질감만 얹어, 늘어남·눌림은 절차적 젤이 계속 맡는다. */
+    /* ⑦-b v1.7.2 — 원화 질감 (수박씨·진주·키위씨 같은 실제 재질).
+       v1.6.4의 흰 접시·잘린 테를 없애려고 원화 자체를 다시 구웠다(tools/clean_slime.py):
+       바닥의 흰 접시를 오브젝트 색으로 메우고, 가장자리 알파를 타원 페더로 깎았다.
+       여기서는 몸통 타원 비율(1.06 : 0.80 → 세로 0.775)에 맞춰 그리고,
+       원화가 옅어지는 바깥 띠 아래를 '원화 테두리 색'으로 깔아 경계선이 보이지 않게 한다. */
     const sidT = SPRITE_IDS.slime.includes(T.id) ? T.id : null;
-    if (spriteMode() && sidT) {
+    if (hasSpr) {
+      const rc = rimC;   // 테두리 띠 색 — 원화에서 잰 값
       const img = sprite('slime', sidT);
       if (img && spriteOK('slime', sidT)) {
+        /* 원화 바깥 띠 아래깔기 — 원화가 페더로 옅어져 젤이 비치는 자리를
+           재료색으로 먼저 침해, 흰 젤 테가 휘둘리지 않게 한다 */
+        const ug = ctx.createRadialGradient(c, c, R * 0.40, c, c, R * 1.08);
+        ug.addColorStop(0, withAlpha(rc, 0));
+        ug.addColorStop(0.46, withAlpha(rc, 0.22));
+        ug.addColorStop(0.68, withAlpha(mix(rc, T.c2, 0.25), 0.72));
+        ug.addColorStop(0.86, withAlpha(mix(rc, T.deep, 0.18), 0.95));
+        ug.addColorStop(0.97, withAlpha(mix(rc, T.deep, 0.42), 0.88));
+        ug.addColorStop(1, withAlpha(mix(rc, T.deep, 0.55), 0.55));
+        ctx.fillStyle = ug;
+        ctx.fillRect(0, 0, S, S);
+
+        const SPX = R * SPR.fit;
+        const SPY = SPX * SPR.aspect;
         ctx.save();
-        /* v1.6.4 — 질감 원화를 슬라임 케이크처럼 몸통 가득 채운다.
-           (원화 가장자리의 흰 테가 드러나지 않게 원화 자체는 살짝 투명하게) */
-        const SP = R * 2.10;
-        ctx.globalAlpha = 0.88;
-        drawSprite(ctx, img, c - SP / 2, c - SP / 2, SP, SP);
-        ctx.globalAlpha = 0.14;
-        ctx.globalCompositeOperation = 'screen';
-        drawSprite(ctx, img, c - SP / 2, c - SP / 2, SP, SP);
+        ctx.globalAlpha = 0.97;
+        // 세로로 살짝 눌러 몸통 타원에 맞춘다 (drawSprite는 비율을 지켜서 여기선 직접 drawImage)
+        ctx.drawImage(img, c - SPX / 2, c - SPY / 2, SPX, SPY);
         ctx.restore();
       }
     }
@@ -1327,7 +1352,6 @@ export class Slime {
 
     /* ⑧-b 디자인별 표면 디테일 — 수박씨·진주·키위씨·무지개 띠·물결 등 (v1.5.0 2단계).
        v1.6.1 — 원화 질감을 쓰는 디자인은 원화가 이미 그 디테일을 갖고 있어 겹치지 않게 생략 */
-    const hasSpr = spriteMode() && SPRITE_IDS.slime.includes(T.id) && spriteOK('slime', T.id);
     if (T.deco && !hasSpr) this._paintDeco(ctx, c, R, T);
 
     /* ⑨ 미세 그레인 */

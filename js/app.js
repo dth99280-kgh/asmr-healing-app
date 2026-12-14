@@ -22,6 +22,7 @@ import { ChocoPuzzle } from './toys/choco.js';
 import { HealingLoop, LOOP_KINDS } from './toys/loop.js';
 import { AsmrToy, ASMR_KINDS } from './toys/asmr.js';
 import { MalangUp, MalangFly } from './toys/up.js';
+import { MalangShooting } from './toys/shot.js';
 import { EPopit } from './toys/epopit.js';
 import { JellyCut } from './toys/jellycut.js';
 import { DOPA_TILES, dopaTile, dopaTileHTML, dopaTileCount } from './dopa.js';
@@ -765,6 +766,10 @@ const GAME_META = {
     name: '피젯보드', tag: '10종 소도구를 자유롭게',
     hint: '기구를 눌러보고 돌려보세요', unit: '번', label: '한 판 최다',
   },
+  shooting: {
+    name: '말랑 슈팅', tag: '초콜릿 공을 당겨 말랑이를 맞혀요',
+    hint: '공을 당겨 조준하고 놓으면 날아가요', unit: '개', label: '최고', best: 'save', plain: true,
+  },
   icecream: {
     name: '철판 아이스크림', tag: '밀어서 말린 롤로 긁어요',
     hint: '손가락으로 밀어 긁어 보세요', unit: '롤', label: '한 판 최다',
@@ -831,7 +836,7 @@ const GAME_META = {
 
 /* 기록 표시 단위 — 저장값은 모두 '클수록 좋은' 정수 */
 const GAME_BEST_UNIT = {
-  up: '판', fly: 'm', jellycut: '컵', epopit: '회',
+  up: '판', fly: 'm', jellycut: '컵', epopit: '회', shooting: '개',
 };
 
 let gameKind = 'jump';
@@ -1092,6 +1097,7 @@ function startGame(kind = 'jump') {
   if (kind === 'sea' || kind === 'pond' || kind === 'fire') return startHealing(kind);
   if (kind === 'epopit') return startEPopit();
   if (kind === 'jellycut') return startJellyCut();
+  if (kind === 'shooting') return startShooting();
   if (kind === 'jelly' || kind === 'popit') return startToyInZone(kind);
   return startRound();
 }
@@ -1213,6 +1219,31 @@ function startJellyCut() {
   return gameToy;
 }
 
+/* ── 말랑 슈팅 (v1.7.2) ────────────────────────────
+   레퍼런스 실제 플레이 영상이 없어 우리 해석으로 만든 미니게임 —
+   초콜릿 공을 당겨 쏘아 떠다니는 파스텔 말랑이를 터뜨린다. */
+function startShooting() {
+  if (!gameCanvas || !gameCtx) return null;
+  hideGameResult();
+  gameKind = 'shooting';
+  paintGameHead('shooting');
+  gameToy = new MalangShooting({
+    audio,
+    haptic: toyHaptic('shooting'),
+    onAction: (kind, info) => reportAction(gameToy, kind, info),
+    onHud: (h) => paintGameHud(h),
+    onScore: (score) => {
+      if (score > store.getBestGame('shooting')) store.setBestGame('shooting', score);
+      paintGameBest();
+    },
+  });
+  resizeGameCanvas();
+  store.addPlay('shooting');
+  paintGameHud({ score: 0, unit: '개', combo: 0, hearts: null, kind: 'shooting',
+    meta: '초콜릿 공을 당겨 조준하고 놓으면 날아가요', plain: true });
+  return gameToy;
+}
+
 /* 팔딱 젤리 · 팝잇 — 기존 장난감 구현을 도파민존 무대에서 그대로 쓴다 */
 function startToyInZone(kind) {
   if (!gameCanvas || !gameCtx) return null;
@@ -1261,6 +1292,7 @@ function resetGame() {
   if (gameKind === 'jump') { startRound(); return true; }
   if (gameKind === 'up') { startUp(); return true; }
   if (gameKind === 'fly') { startFly(); return true; }
+  if (gameKind === 'shooting') { startShooting(); return true; }
   if (GAME_META[gameKind] && GAME_META[gameKind].plain) { startGame(gameKind); return true; }
   gameToy.reset();
   if (GAME_META[gameKind] && GAME_META[gameKind].unit === '') {
@@ -2796,7 +2828,7 @@ function boot() {
   });
   window.__ASMR = {
     ready: true,
-    version: '1.7.1',
+    version: '1.7.2',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -2894,6 +2926,7 @@ function boot() {
     allDesigns: () => Object.fromEntries(TOYS.map((t) => [t.id, themeList(t.id).map((d) => ({
       id: d.id, name: d.name, swatch: d.swatch, bg: d.bg || null,
       deco: d.deco || (d.fill && d.fill.deco) || d.pat || null,
+      surface: d.surface || null,   // v1.7.2 — 몸통 텍스처에 굽는 표면 무늬(squishySurface*)
       icons: d.icons ? d.icons.slice() : null,
     }))])),
     designCount: () => TOYS.reduce((n, t) => n + themeList(t.id).length, 0),

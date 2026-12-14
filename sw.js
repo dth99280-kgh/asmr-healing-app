@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.7.1';
+const VERSION = 'v1.7.2';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -23,6 +23,8 @@ const ASSETS = [
   './js/toys/act.js',
   './js/toys/squishy.js',
   './js/toys/squishySurface.js',
+  './js/toys/squishySurface2.js',
+  './js/toys/shot.js',
   './js/toys/wax.js',
   './js/toys/waxShapes.js',
   './js/toys/keycap.js',
@@ -48,6 +50,7 @@ const ASSETS = [
   './assets/art/dopa/jump.webp',
   './assets/art/dopa/up.webp',
   './assets/art/dopa/fly.webp',
+  './assets/art/dopa/shooting.webp',
   './assets/art/dopa/icecream.webp',
   './assets/art/dopa/mic.webp',
   './assets/art/dopa/ear.webp',

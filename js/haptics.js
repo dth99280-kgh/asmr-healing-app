@@ -137,6 +137,7 @@ export const VIB_TOY = {
   sea: { ripple: 'tap', spark: 'pop' },
   pond: { ripple: 'tap', spark: 'pop' },
   fire: { ripple: 'pop', spark: 'popitPop' },
+  shooting: { aim: 'soft', fire: 'tap', hit: 'pop', miss: 'fail' },
 };
 
 /** 설정 화면에 보여줄 짧은 안내 — 어떤 상황을 패턴으로 나눴는지 */
