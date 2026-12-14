@@ -5,6 +5,7 @@ import {
   createLayer, resizeLayer, ellipseGrad, grainTile, grainOver, ART,
 } from '../draw.js';
 import { emit } from './act.js';
+import { spriteMode, sprite, spriteOK, drawSprite, SPRITE_IDS } from './art.js';
 
 export const SLIME_THEMES = [
   {
@@ -923,7 +924,9 @@ export class Slime {
   _ensureArt() {
     const R = this.R;
     if (R < 4 || !this.w) return;
-    const key = `${ART.variant}|${this.theme}|${Math.round(R)}|tex:${this.texture ? this.textureVersion : 'none'}`;
+    const sid = SPRITE_IDS.slime.includes(this.themeInfo.id) ? this.themeInfo.id : null;
+    const sprTag = (spriteMode() && sid && spriteOK('slime', sid)) ? `spr:${sid}` : 'proc';
+    const key = `${ART.variant}|${this.theme}|${Math.round(R)}|tex:${this.texture ? this.textureVersion : 'none'}|${sprTag}`;
     if (key === this._artKey && this.body) return;
     this._artKey = key;
     const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -1068,6 +1071,23 @@ export class Slime {
     ctx.fillStyle = jg;
     ctx.fillRect(0, 0, S, S);
 
+    /* ⑦-b v1.6.1 — 원화 질감 (수박씨·진주·조개·키위씨 같은 실제 재질).
+       몸통은 그대로 두고 질감만 얹어, 늘어남·눌림은 절차적 젤이 계속 맡는다. */
+    const sidT = SPRITE_IDS.slime.includes(T.id) ? T.id : null;
+    if (spriteMode() && sidT) {
+      const img = sprite('slime', sidT);
+      if (img && spriteOK('slime', sidT)) {
+        ctx.save();
+        // 원화 가장자리가 젤 테두리 위로 드러나지 않게 조금 작게, 살짝 투명하게
+        ctx.globalAlpha = 0.74;
+        drawSprite(ctx, img, c - R * 0.975, c - R * 0.975, R * 1.95, R * 1.95);
+        ctx.globalAlpha = 0.16;
+        ctx.globalCompositeOperation = 'screen';
+        drawSprite(ctx, img, c - R * 0.975, c - R * 0.975, R * 1.95, R * 1.95);
+        ctx.restore();
+      }
+    }
+
     /* ⑧ 사선 젖은 광택 — 끈적한 표면을 가로지르는 빛 */
     ctx.save();
     ctx.globalAlpha = clamp(0.30 * gloss * P.wet, 0, 1);
@@ -1085,8 +1105,10 @@ export class Slime {
     ctx.fill();
     ctx.restore();
 
-    /* ⑧-b 디자인별 표면 디테일 — 수박씨·진주·키위씨·무지개 띠·물결 등 (v1.5.0 2단계) */
-    if (T.deco) this._paintDeco(ctx, c, R, T);
+    /* ⑧-b 디자인별 표면 디테일 — 수박씨·진주·키위씨·무지개 띠·물결 등 (v1.5.0 2단계).
+       v1.6.1 — 원화 질감을 쓰는 디자인은 원화가 이미 그 디테일을 갖고 있어 겹치지 않게 생략 */
+    const hasSpr = spriteMode() && SPRITE_IDS.slime.includes(T.id) && spriteOK('slime', T.id);
+    if (T.deco && !hasSpr) this._paintDeco(ctx, c, R, T);
 
     /* ⑨ 미세 그레인 */
     const tile = grainTile({ size: 160, cell: clamp(Math.round(ss * 1.3), 2, 8), seed: 77 + this.theme * 9 });
@@ -1127,6 +1149,38 @@ export class Slime {
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
         ctx.arc(c + Math.cos(a) * d, c + Math.sin(a) * d * 0.84, R * (0.008 + rnd() * 0.012), 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      /* 빨간 젤리 큐브 — 수박 물의 알갱이 */
+      const cubes = [[-0.42, 0.18], [-0.10, -0.34], [0.26, 0.30], [0.48, -0.10], [0.02, 0.52]];
+      for (let i = 0; i < cubes.length; i++) {
+        const x = c + cubes[i][0] * R;
+        const y = c + cubes[i][1] * R;
+        const sz = R * (0.10 + (i % 3) * 0.018);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-0.3 + i * 0.35);
+        const g = ctx.createLinearGradient(-sz, -sz, sz, sz);
+        g.addColorStop(0, 'rgba(255,214,224,0.95)');
+        g.addColorStop(0.45, 'rgba(255,120,146,0.92)');
+        g.addColorStop(1, 'rgba(206,48,82,0.92)');
+        ctx.fillStyle = g;
+        const rr = sz * 0.28;
+        ctx.beginPath();
+        ctx.moveTo(-sz + rr, -sz);
+        ctx.arcTo(sz, -sz, sz, sz, rr);
+        ctx.arcTo(sz, sz, -sz, sz, rr);
+        ctx.arcTo(-sz, sz, -sz, -sz, rr);
+        ctx.arcTo(-sz, -sz, sz, -sz, rr);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = Math.max(0.8, R * 0.008);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.beginPath();
+        ctx.ellipse(-sz * 0.3, -sz * 0.35, sz * 0.32, sz * 0.16, -0.5, 0, TAU);
         ctx.fill();
         ctx.restore();
       }
@@ -1203,11 +1257,11 @@ export class Slime {
 
     if (kind === 'pearls') {
       /* 진주 크런치 — 무지갯빛 구슬이 몸속에 박혀 있다 */
-      const tints = ['#ffffff', '#ffe6f0', '#e6f2ff', '#eafcf5', '#f6ebff'];
-      for (let i = 0; i < 8; i++) {
-        const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.68;
-        const x = c + Math.cos(a) * d, y = c + Math.sin(a) * d * 0.82;
-        const r = R * (0.055 + rnd() * 0.045);
+      const tints = ['#ffffff', '#ffd9ea', '#e2d6ff', '#f7c8dd', '#d8ccff', '#ffe6f2'];
+      for (let i = 0; i < 26; i++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()) * R * 0.80;
+        const x = c + Math.cos(a) * d, y = c + Math.sin(a) * d * 0.84;
+        const r = R * (0.030 + rnd() * 0.045);
         const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.38, r * 0.06, x, y, r * 1.05);
         g.addColorStop(0, '#ffffff');
         g.addColorStop(0.45, tints[i % tints.length]);
@@ -1229,7 +1283,7 @@ export class Slime {
     }
 
     if (kind === 'wax') {
-      /* 왁뿌 — 반투명 납 덩어리의 흰 결 + 잔 균열 */
+      /* 왁뿌 — 반투명 납 덩어리의 흰 결 + 잔 균열 + 파스텔 구슬 3알 */
       ctx.save();
       ctx.globalAlpha = 0.30;
       ctx.strokeStyle = '#ffffff';
@@ -1255,6 +1309,30 @@ export class Slime {
         ctx.stroke();
       }
       ctx.restore();
+      /* 파스텔 구슬 3알 — 왁뿌 슬라임 속 알갱이 */
+      const beads = [
+        { x: -0.34, y: -0.16, c1: '#ffffff', c2: '#cfe6ff', c3: '#9cc2ee' },
+        { x: 0.16, y: 0.24, c1: '#ffffff', c2: '#fff0c4', c3: '#ffd98a' },
+        { x: 0.34, y: -0.24, c1: '#ffffff', c2: '#ffd9e6', c3: '#f2a5c0' },
+      ];
+      for (const b of beads) {
+        const x = c + b.x * R, y = c + b.y * R, r = R * 0.15;
+        const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.08, x, y, r);
+        g.addColorStop(0, b.c1);
+        g.addColorStop(0.55, b.c2);
+        g.addColorStop(1, b.c3);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+        ctx.lineWidth = Math.max(1, R * 0.010);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.beginPath();
+        ctx.ellipse(x - r * 0.32, y - r * 0.38, r * 0.28, r * 0.18, -0.5, 0, TAU);
+        ctx.fill();
+      }
       return;
     }
 
@@ -1354,6 +1432,40 @@ export class Slime {
         ctx.fill();
       }
       ctx.restore();
+      /* 키위 단면 슬라이스 2장 — 초록 과육 + 흰 심 + 씨 고리 */
+      const slice = (sx, sy, sr, rot) => {
+        ctx.save();
+        ctx.translate(c + sx * R, c + sy * R);
+        ctx.rotate(rot);
+        const g = ctx.createRadialGradient(0, 0, sr * 0.1, 0, 0, sr);
+        g.addColorStop(0, 'rgba(255,255,255,0.92)');
+        g.addColorStop(0.35, 'rgba(214,242,140,0.95)');
+        g.addColorStop(0.75, 'rgba(140,203,74,0.95)');
+        g.addColorStop(1, 'rgba(96,160,44,0.95)');
+        ctx.beginPath();
+        ctx.arc(0, 0, sr, 0, TAU);
+        ctx.fillStyle = g;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+        ctx.lineWidth = Math.max(1.2, sr * 0.08);
+        ctx.stroke();
+        // 씨 고리
+        ctx.fillStyle = 'rgba(52,48,26,0.85)';
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU;
+          ctx.beginPath();
+          ctx.ellipse(Math.cos(a) * sr * 0.52, Math.sin(a) * sr * 0.52, sr * 0.045, sr * 0.075, a, 0, TAU);
+          ctx.fill();
+        }
+        // 흰 심
+        ctx.beginPath();
+        ctx.arc(0, 0, sr * 0.24, 0, TAU);
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.fill();
+        ctx.restore();
+      };
+      slice(-0.34, -0.22, R * 0.28, -0.3);
+      slice(0.30, 0.26, R * 0.24, 0.6);
       return;
     }
   }
@@ -1414,6 +1526,8 @@ export class Slime {
     return {
       type: 'slime',
       theme: this.themeInfo.id,
+      artPath: (spriteMode() && SPRITE_IDS.slime.includes(this.themeInfo.id)
+        && spriteOK('slime', this.themeInfo.id)) ? 'sprite' : 'proc',
       points: this.pts.length,
       dents: this.pulls.size,
       pull: +this.maxPull().toFixed(1),

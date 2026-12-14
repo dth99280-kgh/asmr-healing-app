@@ -5,6 +5,10 @@ import {
   createLayer, resizeLayer, ellipseGrad, grainTile, grainOver, ART, mulberry, withAlpha,
 } from '../draw.js';
 import { emit } from './act.js';
+import { WAX_SHAPES } from './waxShapes.js';
+import {
+  spriteMode, sprite, spriteOK, drawSprite, spriteBounds, SPRITE_IDS, WAX_FILE,
+} from './art.js';
 
 export const WAX_THEMES = [
   {
@@ -42,6 +46,7 @@ export const WAX_THEMES = [
     glitter: ['#fffef0', '#d8f7c4', '#ffffff', '#f0ffdd'],
     core: ['#ffffff', '#d6f5c2', '#8ad46a'], spark: '#f2ffcc', gloss: 1.1,
     fill: { id: 'greentea', name: '청사과 그린티', c1: '#fbfff2', c2: '#e4f8c8', c3: '#b3df84', speck: '#79a94a' },
+    deco: 'apple', bg: 'pastel',
   },
   {
     id: 'rainbow', name: '레인보우', swatch: 'linear-gradient(120deg,#ffd6e6,#ffeaa8 35%,#cfe6ff 68%,#d6f7ea)',
@@ -324,7 +329,8 @@ export class Wax {
     if (this.phase !== 'shell') return false;
     const lx = x - this.cx, ly = y - this.cy;
     const d = Math.hypot(lx, ly);
-    if (d > this.R * 1.02) return false;
+    const shp = WAX_SHAPES[this.themeInfo && this.themeInfo.deco];
+    if (shp ? !shp.hit(lx, ly, this.R) : d > this.R * 1.02) return false;
 
     this.taps++;
     this.addCrack(lx, ly);
@@ -405,6 +411,13 @@ export class Wax {
         c: T.glitter[Math.floor(Math.random() * T.glitter.length)],
       });
     }
+  }
+
+  /** v1.6.1 검증용 — 즉시 파열 (자동 검사에서 파편·재조형 경로를 본다) */
+  shatterNow() {
+    this.damage = Math.max(this.damage, 0.999);
+    this.shatter();
+    return this.phase;
   }
 
   shatter() {
@@ -734,7 +747,19 @@ export class Wax {
       ctx.fill();
     }
 
-    // 안쪽 글리터 — 표면 아래에서 트윙클
+    // v1.6.0 — 실루엣 디자인은 글리터·균열·자국도 그 안쪽에만
+    // v1.6.1 — 원화 껍질은 실루엣 경로가 없을 수 있어 원형으로 대신 클립한다
+    const sf = WAX_SHAPES[T.deco];
+    const er = this._spriteEdge || 0;
+    const clipFn = sf
+      ? (cc) => sf.path(cc, 0, 0, this._spriteShell && er ? Math.min(R * 0.98, er) : R * 0.98)
+      : (this._spriteShell
+        ? (cc) => { const m = this._spriteMid || { x: 0, y: 0 }; cc.beginPath(); cc.arc(m.x, m.y, er || R * 0.90, 0, TAU); }
+        : null);
+    if (clipFn) { ctx.save(); clipFn(ctx); ctx.clip(); }
+
+    // 안쪽 글리터 — 표면 아래에서 트윙클 (원화 껍질은 이미 질감이 있어 생략)
+    if (!this._spriteShell) {
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, R * 0.94, 0, TAU);
@@ -762,6 +787,7 @@ export class Wax {
     }
     ctx.restore();
     ctx.globalAlpha = 1;
+    }
 
     // 균열
     this._drawCracks(ctx, T, R);
@@ -793,6 +819,7 @@ export class Wax {
       ctx.stroke();
     }
 
+    if (clipFn) ctx.restore();
     ctx.restore();
   }
 
@@ -800,7 +827,9 @@ export class Wax {
   _ensureArt() {
     const R = this.R;
     if (R < 4 || !this.w) return;
-    const key = `${ART.variant}|${this.theme}|${Math.round(R)}|tex:${this.texture ? this.textureVersion : 'none'}`;
+    const sid = WAX_FILE[this.themeInfo.deco] || this.themeInfo.deco || this.themeInfo.id;
+    const sprTag = (spriteMode() && SPRITE_IDS.wax.includes(sid) && spriteOK('wax', sid)) ? `spr:${sid}` : 'proc';
+    const key = `${ART.variant}|${this.theme}|${Math.round(R)}|tex:${this.texture ? this.textureVersion : 'none'}|${sprTag}`;
     if (key === this._artKey && this.shellLayer) return;
     this._artKey = key;
     const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
@@ -821,6 +850,50 @@ export class Wax {
     const R = this.R;
     const c = S / 2;
     const P = WAX_STYLE[V] || WAX_STYLE.B;
+
+    /* v1.6.1 — 원화 경로: 디자인별 3D 원화를 껍질 대신 그대로 얹는다.
+       누름·균열·파편은 호출부가 이 위에 동적으로 얹는다. */
+    const sid = WAX_FILE[T.deco] || T.deco || T.id;
+    const spr = (spriteMode() && SPRITE_IDS.wax.includes(sid) && spriteOK('wax', sid))
+      ? sprite('wax', sid) : null;
+    this._spriteShell = !!spr;
+    this._spriteId = spr ? sid : null;
+    if (spr) {
+      drawSprite(ctx, spr, c - S * 0.5, c - S * 0.5, S, S);
+      // 그림의 실제 영역 — 균열·파편이 그림 밖으로 나가지 않게 하는 반지름
+      const bb = spriteBounds('wax', sid);
+      this._spriteEdge = bb ? (Math.min(bb.w, bb.h) * S * 0.5 * 0.96) : R * 0.88;
+      this._spriteMid = bb ? { x: (bb.cx - 0.5) * S, y: (bb.cy - 0.5) * S } : { x: 0, y: 0 };
+      return;
+    }
+
+    /* v1.6.0 — 디자인별 실제 실루엣 (도넛·탕후루·버터·초코바·발바닥 등) */
+    const shape = WAX_SHAPES[T.deco];
+    if (shape) {
+      ctx.save();
+      shape.path(ctx, c, c, R);
+      ctx.clip();
+      shape.draw(ctx, c, c, R, T, V);
+      ellipseGrad(ctx, c - R * 0.26, c - R * 0.36, R * 0.92, R * 0.82, [
+        [0, 'rgba(255,255,255,0.18)'],
+        [0.5, 'rgba(255,255,255,0.05)'],
+        [1, 'rgba(255,255,255,0)'],
+      ]);
+      ctx.restore();
+      if (!shape.noOutline) {
+        shape.path(ctx, c, c, R);
+        ctx.strokeStyle = 'rgba(255,255,255,0.80)';
+        ctx.lineWidth = Math.max(1.1, R * 0.02);
+        ctx.stroke();
+      }
+      const inner = ctx.createLinearGradient(0, c - R, 0, c + R);
+      inner.addColorStop(0, rgba(T.shell[0], 0.10));
+      inner.addColorStop(1, rgba(T.deep, 0.14));
+      shape.path(ctx, c, c, R);
+      ctx.fillStyle = inner;
+      ctx.fill();
+      return;
+    }
 
     ctx.save();
     ctx.beginPath();
@@ -1867,6 +1940,11 @@ export class Wax {
     return {
       variant: ART.get(),
       theme: this.themeInfo.id,
+      deco: this.themeInfo.deco || null,
+      shape: !!(WAX_SHAPES[this.themeInfo.deco]),
+      artPath: this._spriteShell ? 'sprite' : 'proc',
+      spriteId: this._spriteId || null,
+      shapeKeys: Object.keys(WAX_SHAPES),
       canvas: [Math.round(this.w), Math.round(this.h)],
       R: Math.round(this.R),
       builds: this.builds,
@@ -1889,6 +1967,11 @@ export class Wax {
       prepMs: this.prepMs == null ? -1 : this.prepMs,
       taps: this.taps,
       theme: this.themeInfo.id,
+      deco: this.themeInfo.deco || null,
+      shape: !!(WAX_SHAPES[this.themeInfo.deco]),
+      artPath: this._spriteShell ? 'sprite' : 'proc',
+      spriteId: this._spriteId || null,
+      shapeKeys: Object.keys(WAX_SHAPES),
       inside: (this.themeInfo.fill || {}).id || null,
       insideName: (this.themeInfo.fill || {}).name || null,
       insideVisible: !!this.insideVisible,

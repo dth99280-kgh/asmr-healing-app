@@ -4,7 +4,11 @@ import {
   roundRect, softShadow, rgba, shade, clamp,
   createLayer, resizeLayer, ART,
 } from '../draw.js';
+import { KEYCAP_SPECIALS } from './keycapSpecials.js';
 import { emit } from './act.js';
+import {
+  spriteMode, sprite, spriteOK, drawSprite, SPRITE_KEYS, wholePart, SPRITE_IDS,
+} from './art.js';
 
 const TAU = Math.PI * 2;
 
@@ -733,6 +737,9 @@ export class Keycap {
     this.capLayers = null;    // 디자인마다 키캡 스프라이트를 새로 굽는다
     this.capIndex = null;
     this._artKey = '';   // 색이 바뀌면 정적 아트를 다시 굽는다
+    /* v1.6.0 — 특수 디자인은 무대 배치 자체가 달라진다 */
+    this.cancelAll();
+    if (this.w && this.h) this.layout(this.w, this.h);
   }
 
   _palette(i) {
@@ -763,6 +770,67 @@ export class Keycap {
 
   layout(w, h) {
     this.w = w; this.h = h;
+    /* v1.6.0 — 특수 디자인(피아노·만두·클로버·계란후라이·발바닥·얼음·수박·토마토·대왕키캡)은
+       그 자체 형태로 배치한다. 부품 하나하나가 눌리는 키가 된다.
+       v1.6.1 — 원화(sprite) 경로에서는 같은 부품 배치를 원화 좌표(0~1)로 잡는다. */
+    const id = this.themeInfo.id;
+    const spec = KEYCAP_SPECIALS[id];
+    this.special = spec || null;
+    this.specialId = spec ? id : null;
+    this.specialLayer = null;
+    this._specialKey = '';
+    this.spriteId = (SPRITE_IDS.keycap.includes(id)) ? id : null;
+    this.spriteImg = this.spriteId ? sprite('keycap', this.spriteId) : null;
+    this.spriteLayout = !!(spec && spriteMode() && this.spriteId && spriteOK('keycap', this.spriteId));
+    this._artMode = spriteMode();
+    if (this.spriteLayout) {
+      const old = this.keys;
+      const size = Math.min(w * 0.90, h * 0.90);
+      const cx = w / 2, cy = h * 0.5;
+      const rect = { x: cx - size / 2, y: cy - size / 2, w: size, h: size };
+      const map = SPRITE_KEYS[id] || wholePart();
+      this.G = { plate: { ...rect }, parts: [], sprite: rect };
+      this.spriteRect = rect;
+      this.plate = { ...rect };
+      this.maxDepth = Math.max(6, size * 0.035);
+      this.rad = 8;
+      this.gap = 0; this.cols = 0; this.rows = 0; this.kw = 0; this.kh = 0;
+      this.keys = map.map((pp, idx) => {
+        const prev = old[idx];
+        return {
+          i: idx,
+          x: rect.x + pp.nx * size, y: rect.y + pp.ny * size,
+          w: pp.nw * size, h: pp.nh * size,
+          press: prev ? prev.press : 0, v: prev ? prev.v : 0,
+          held: false, downPlayed: false, crept: false,
+          color: this._palette(idx), glyph: this._legendFor(idx, idx), combo: idx,
+          glow: 0, part: pp,
+        };
+      });
+      this._artKey = '';
+      return;
+    }
+    if (spec) {
+      const G = spec.geom(w, h);
+      const old = this.keys;
+      this.G = G;
+      this.plate = G.plate;
+      this.maxDepth = Math.max(7, Math.min(G.plate.w, G.plate.h) * 0.05);
+      this.rad = 10;
+      this.gap = 0; this.cols = 0; this.rows = 0; this.kw = 0; this.kh = 0;
+      this.keys = G.parts.map((pp, idx) => {
+        const prev = old[idx];
+        return {
+          i: idx, x: pp.x, y: pp.y, w: pp.w, h: pp.h,
+          press: prev ? prev.press : 0, v: prev ? prev.v : 0,
+          held: false, downPlayed: false, crept: false,
+          color: this._palette(idx), glyph: this._legendFor(idx, idx), combo: idx,
+          glow: 0, part: pp,
+        };
+      });
+      this._artKey = '';
+      return;
+    }
     const L = this.layoutInfo;
     const cols = L.cols, rows = L.rows;
     let padX, padY, gap;
@@ -993,7 +1061,17 @@ export class Keycap {
   draw(ctx) {
     const { plate } = this;
     if (!plate || !this.keys.length) return;
+    /* v1.6.1 — 원화가 늦게 도착했거나 ?art=proc 으로 바뀌면 배치를 다시 잡는다 */
+    const wantSprite = spriteMode() && !!this.specialId && !!this.spriteId && spriteOK('keycap', this.spriteId);
+    if (wantSprite !== !!this.spriteLayout || this._artMode !== spriteMode()) {
+      this.refreshArt();
+      if (!this.plate || !this.keys.length) return;
+    }
     const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    if (this.special) {
+      this._drawSpecial(ctx, t0);
+      return;
+    }
     this._ensureArt();
     const built = !!this.justBuilt;
     this.justBuilt = false;
@@ -1010,6 +1088,139 @@ export class Keycap {
       const dt = performance.now() - t0;
       this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
     }
+  }
+
+  /* v1.6.0 — 특수 디자인 렌더: 틀 + 눌리는 부품들 */
+  _drawSpecial(ctx, t0) {
+    const G = this.G;
+    const T = this.themeInfo;
+    if (this.spriteId && spriteMode()) {
+      if (!this.spriteImg || !this.spriteImg.complete) this.spriteImg = sprite('keycap', this.spriteId);
+      if (spriteOK('keycap', this.spriteId)) {
+        this._drawSpecialSprite(ctx, t0);
+        return;
+      }
+    }
+    // 틀은 정적 레이어에 한 번만 굽고(구름·짠 결처럼 무거운 그림), 부품만 매 프레임
+    this._ensureSpecialFrame();
+    if (this.specialLayer) {
+      ctx.drawImage(this.specialLayer.canvas, 0, 0, this.specialLayer.w, this.specialLayer.h);
+    } else {
+      softShadow(ctx, G.plate.x + G.plate.w / 2, G.plate.y + G.plate.h + 14,
+        G.plate.w * 0.44, 16, 0.12);
+      this.special.frame(ctx, G, T, this);
+    }
+    for (const k of this.keys) {
+      const press = clamp(k.press, this.profile.minPress, this.travel);
+      const dz = this.maxDepth * press * 1.8;
+      if (k.glow > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = k.glow * 0.35;
+        ctx.shadowColor = k.color ? k.color.base : '#ffd0e2';
+        ctx.shadowBlur = 24 * k.glow;
+        ctx.fillStyle = k.color ? k.color.base : '#ffd0e2';
+        roundRect(ctx, k.x - 3, k.y - 3, k.w + 6, k.h + 6, 8);
+        ctx.fill();
+        ctx.restore();
+      }
+      this.special.part(ctx, k.part, dz, T, this);
+    }
+    if (t0) {
+      const dt = performance.now() - t0;
+      this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
+    }
+  }
+
+  /* 틀(배경·찜기·구름) 정적 레이어 — 김처럼 천천히 움직이는 것은 1초에 몇 번만 다시 굽는다 */
+  _ensureSpecialFrame() {
+    if (!this.special) return;
+    const w = Math.round(this.w), h = Math.round(this.h);
+    const tq = Math.floor((this.t || 0) * 8);   // 0.125초 단위로만 갱신
+    const key = `${ART.variant}|${this.specialId}|${w}x${h}|${tq}`;
+    if (key === this._specialKey && this.specialLayer) return;
+    this._specialKey = key;
+    const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+    const ss = clamp(dpr, 2, 2.5);
+    this.specialLayer = this.specialLayer || createLayer();
+    const ctx = resizeLayer(this.specialLayer, w, h, ss);
+    softShadow(ctx, this.G.plate.x + this.G.plate.w / 2, this.G.plate.y + this.G.plate.h + 14,
+      this.G.plate.w * 0.44, 16, 0.12);
+    this.special.frame(ctx, this.G, this.themeInfo, this);
+  }
+
+  /* v1.6.1 — 원화 경로: 원화 한 장 + 눌린 부품만 그 부분을 잘라 아래로 내린다 */
+  _drawSpecialSprite(ctx, t0) {
+    const img = this.spriteImg;
+    const R = this.spriteRect;
+    let press = 0;
+    for (const k of this.keys) {
+      const p = clamp(k.press, this.profile.minPress, this.travel) / Math.max(0.001, this.travel);
+      press = Math.max(press, p);
+    }
+    const cx = R.x + R.w / 2;
+    const bottom = R.y + R.h;
+    // 바닥 그림자 — 원화에 구워진 그림자 위에 아주 옅게만 더한다
+    softShadow(ctx, cx, bottom - R.h * 0.06, R.w * 0.40, R.h * 0.09, 0.12 + press * 0.05);
+    ctx.save();
+    ctx.translate(cx, bottom);
+    ctx.scale(1 + press * 0.006, 1 - press * 0.012);
+    ctx.translate(-cx, -bottom);
+    drawSprite(ctx, img, R.x, R.y, R.w, R.h);
+    for (const k of this.keys) {
+      const p = clamp(k.press, this.profile.minPress, this.travel) / Math.max(0.001, this.travel);
+      if (p < 0.04) continue;
+      const rect = k.part;
+      // 작은 부품일수록 내려가는 깊이를 줄인다 (키 높이의 30% 를 넘지 않게)
+      const dz = Math.min(this.maxDepth * 1.35, Math.max(3, k.h * 0.30)) * p;
+      const _unused = 0;
+      const sx = R.x + rect.nx * R.w;
+      const sy = R.y + rect.ny * R.h;
+      const sw = rect.nw * R.w;
+      const sh = rect.nh * R.h;
+      if (rect.kind === 'whole') {
+        // 한 덩어리로 눌리는 디자인 — 위에서 잡은 스쿼시가 이미 눌림을 보여 준다.
+        // 여기서는 윗면에 얕은 그늘만 더한다.
+        ctx.save();
+        roundRect(ctx, sx + sw * 0.10, sy + sh * 0.10, sw * 0.80, sh * 0.80, Math.min(sw, sh) * 0.2);
+        ctx.clip();
+        ctx.fillStyle = `rgba(70,44,66,${0.10 * p})`;
+        ctx.fillRect(sx, sy, sw, sh);
+        ctx.restore();
+        continue;
+      }
+      const kr = Math.min(sw, sh) * 0.18;
+      ctx.save();
+      roundRect(ctx, sx - 1.2, sy - 1.2, sw + 2.4, sh + dz + 3, kr);
+      ctx.clip();
+      // 내려간 키 조각
+      drawSprite(ctx, img, R.x, R.y + dz, R.w, R.h);
+      // 홈 — 키가 내려가 드러난 어두운 자리 (조각 위에 덮어야 위칸이 보이지 않는다)
+      const gap = ctx.createLinearGradient(0, sy - 1.2, 0, sy + dz + 2);
+      gap.addColorStop(0, `rgba(44,32,46,${0.55 * p})`);
+      gap.addColorStop(1, `rgba(44,32,46,${0.24 * p})`);
+      ctx.fillStyle = gap;
+      roundRect(ctx, sx + sw * 0.13, sy - 1.0, sw * 0.74, dz + 2.6, sw * 0.18);
+      ctx.fill();
+      ctx.fillStyle = `rgba(70,44,66,${0.06 * p})`;
+      roundRect(ctx, sx - 1.2, sy + dz, sw + 2.4, sh + 3, kr);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    if (t0) {
+      const dt = performance.now() - t0;
+      this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
+    }
+  }
+
+  /** v1.6.1 — ?art=proc 전환 시 배치를 다시 잡는다 */
+  refreshArt() {
+    this.specialLayer = null;
+    this._specialKey = '';
+    this._artKey = '';
+    this.capLayers = null;
+    this.capIndex = null;
+    if (this.w && this.h) this.layout(this.w, this.h);
   }
 
   _drawKey(ctx, k) {
@@ -1340,6 +1551,9 @@ export class Keycap {
     const sizes = this.keys.map((k) => Math.min(k.w, k.h));
     return {
       type: 'keycap',
+      special: this.special ? this.themeInfo.id : null,
+      artPath: this.spriteLayout ? 'sprite' : 'proc',
+      parts: this.special ? this.keys.length : 0,
       switch: this.switchType,
       layout: this.keyLayout,
       layoutName: this.layoutInfo.name,

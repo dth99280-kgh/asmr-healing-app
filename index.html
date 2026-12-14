@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="몽글꾹">
-<link rel="stylesheet" href="./css/style.css?v=1.5.0">
+<link rel="stylesheet" href="./css/style.css?v=1.6.1">
 </head>
 <body>
 
@@ -173,6 +173,12 @@
       </div>
       <div class="hint" id="play-hint"></div>
       <div class="play-flash" id="play-flash" aria-hidden="true"></div>
+      <!-- 몰입 모드에서 나가는 힌트 -->
+      <button class="focus-exit" id="focus-exit" type="button" hidden
+        aria-label="몰입 모드 끝내기 — 무대 빈 곳을 0.5초 길게 눌러도 됩니다">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9V5h4M19 9V5h-4M19 15v4h-4M5 15v4h4"/></svg>
+        <span>복귀</span>
+      </button>
     </div>
 
     <div class="play-bottom" id="play-bottom"></div>
@@ -191,7 +197,21 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </header>
-      <div class="ds-grid" id="design-grid" role="listbox" aria-label="디자인 목록"></div>
+      <!-- v1.6.0 4단계 — 키캡은 디자인 / 축 / 배열 3섹션으로 나눈다 -->
+      <div class="ds-sections" id="ds-sections">
+        <section class="ds-sec" id="ds-sec-design" aria-labelledby="ds-sec-design-t">
+          <h3 class="ds-sec-title" id="ds-sec-design-t"><span>디자인</span><em id="ds-design-now"></em></h3>
+          <div class="ds-grid" id="design-grid" role="listbox" aria-label="디자인 목록"></div>
+        </section>
+        <section class="ds-sec" id="ds-sec-switch" aria-labelledby="ds-sec-switch-t" hidden>
+          <h3 class="ds-sec-title" id="ds-sec-switch-t"><span>축</span><em id="ds-switch-now"></em></h3>
+          <div class="switch-row" id="ds-switch-row" role="group" aria-label="키캡 축 고르기"></div>
+        </section>
+        <section class="ds-sec" id="ds-sec-layout" aria-labelledby="ds-sec-layout-t" hidden>
+          <h3 class="ds-sec-title" id="ds-sec-layout-t"><span>배열</span><em id="ds-layout-now"></em></h3>
+          <div class="layout-row" id="ds-layout-row" role="group" aria-label="키 배열 고르기"></div>
+        </section>
+      </div>
       <!-- v1.5.0 1단계 — 나만의 커스텀 만들기 진입 -->
       <button class="ds-custom" id="ds-custom" data-custom-open type="button" aria-haspopup="dialog">
         <span class="ds-custom-ico" aria-hidden="true">
@@ -211,7 +231,7 @@
       </button>
       <div class="play-title">
         <span class="play-name" id="game-name">도파민존</span>
-        <span class="play-tag" id="game-tag">놀이 모음 · 3종</span>
+        <span class="play-tag" id="game-tag">놀이 모음 · 4종</span>
       </div>
       <div class="game-actions">
         <button class="icon-btn on-play game-reset-btn" id="game-reset" aria-label="이 놀이 리셋" hidden>
@@ -226,7 +246,7 @@
 
     <!-- 도파민존 허브 — 놀이 3종 고르기 -->
     <div class="dopa-hub" id="dopa-hub" hidden>
-      <p class="dopa-lead"><b>도파민존</b> <em class="dopa-new">NEW</em><br>손으로 만지는 놀이 3종</p>
+      <p class="dopa-lead"><b>도파민존</b> <em class="dopa-new">NEW</em><br>손으로 만지는 놀이 4종</p>
       <div class="dopa-list" id="dopa-list"></div>
       <p class="dopa-note">벌칙도, 광고도 없어요 · 하고 싶을 때만</p>
     </div>
@@ -285,6 +305,36 @@
     </div>
   </section>
 
+  <!-- ───────── v1.6.0 4단계: ＋ 장난감 요청 (기기 안에만 적어 두기) ───────── -->
+  <div class="sheet-back" id="request-back" aria-hidden="true"></div>
+  <section class="custom-sheet request-sheet" id="request-sheet" role="dialog" aria-modal="true"
+    aria-labelledby="rq-title" aria-hidden="true">
+    <div class="ds-grip" aria-hidden="true"></div>
+    <header class="ds-head">
+      <div class="ds-head-text">
+        <h2 class="ds-title" id="rq-title">장난감 요청 <span class="cs-new">NEW</span></h2>
+        <p class="ds-sub" id="rq-sub">적어 두면 다음 업데이트 때 참고할게요</p>
+      </div>
+      <button class="ds-close" id="request-close" aria-label="요청 시트 닫기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="cs-body rq-body" id="request-body">
+      <label class="rq-label" for="rq-input">만들고 싶은 장난감</label>
+      <textarea class="rq-input" id="rq-input" rows="3" maxlength="120"
+        placeholder="예: 별사탕 부수기 · 젤리 슬라임 · 두꺼운 초콜릿 깨기"></textarea>
+      <div class="rq-row">
+        <span class="rq-count" id="rq-count">0 / 120</span>
+        <button class="btn primary rq-save" id="rq-save" type="button" disabled>적어 두기</button>
+      </div>
+      <p class="rq-note"><i class="rq-dot" aria-hidden="true"></i>이 기기에만 저장돼요 · 어디로도 보내지 않아요</p>
+      <div class="rq-list-head">
+        <h3>내가 적어 둔 요청 <em id="rq-total">0</em> <small>최대 20개</small></h3>
+      </div>
+      <ul class="rq-list" id="rq-list"></ul>
+    </div>
+  </section>
+
   <div class="toast-wrap" id="toast-wrap" aria-live="polite"></div>
 
   <noscript>
@@ -306,6 +356,6 @@
 
 </div>
 
-<script type="module" src="./js/app.js?v=1.5.0"></script>
+<script type="module" src="./js/app.js?v=1.6.1"></script>
 </body>
 </html>

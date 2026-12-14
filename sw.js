@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.5.0';
+const VERSION = 'v1.6.1';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -23,7 +23,9 @@ const ASSETS = [
   './js/toys/act.js',
   './js/toys/squishy.js',
   './js/toys/wax.js',
+  './js/toys/waxShapes.js',
   './js/toys/keycap.js',
+  './js/toys/keycapSpecials.js',
   './js/toys/slime.js',
   './js/toys/popit.js',
   './js/toys/soap.js',
@@ -32,11 +34,58 @@ const ASSETS = [
   './js/toys/jelly.js',
   './js/toys/fidget.js',
   './js/toys/icecream.js',
+  './js/toys/thumbs.js',
+  './js/toys/choco.js',
+  './js/toys/art.js',
+  './js/toys/shape3d.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/maskable-512.png',
   './icons/apple-touch-icon.png',
+];
+
+/* v1.6.1 — 디자인별 원화. 앱 설치는 이 목록을 기다리지 않고, 설치 직후 뒤에서 받아 둔다. */
+const ART = [
+  './assets/art/keycap/piano.webp',
+  './assets/art/keycap/mandu.webp',
+  './assets/art/keycap/clover.webp',
+  './assets/art/keycap/eggfry.webp',
+  './assets/art/keycap/paw.webp',
+  './assets/art/keycap/ice.webp',
+  './assets/art/keycap/melon.webp',
+  './assets/art/keycap/tomato.webp',
+  './assets/art/keycap/kingcap.webp',
+  './assets/art/wax/donut.webp',
+  './assets/art/wax/tanghulu.webp',
+  './assets/art/wax/butter.webp',
+  './assets/art/wax/dubai.webp',
+  './assets/art/wax/chocopie.webp',
+  './assets/art/wax/egg.webp',
+  './assets/art/wax/mango.webp',
+  './assets/art/wax/greenapple.webp',
+  './assets/art/wax/catpaw.webp',
+  './assets/art/wax/strawberrycake.webp',
+  './assets/art/wax/rainbow.webp',
+  './assets/art/wax/watermelon.webp',
+  './assets/art/wax/choco.webp',
+  './assets/art/wax/grapefruit.webp',
+  './assets/art/slime/watermelon.webp',
+  './assets/art/slime/cloud.webp',
+  './assets/art/slime/sorbet.webp',
+  './assets/art/slime/butter.webp',
+  './assets/art/slime/pearlcrunch.webp',
+  './assets/art/slime/waxbbu.webp',
+  './assets/art/slime/ocean.webp',
+  './assets/art/slime/kiwi.webp',
+  './assets/art/slime/rainbow.webp',
+  './assets/art/slime/mint.webp',
+  './assets/art/slime/grape.webp',
+  './assets/art/slime/peach.webp',
+  './assets/art/slime/soda.webp',
+  './assets/art/slime/pearl.webp',
+  './assets/art/slime/grapejelly.webp',
+  './assets/art/slime/milktea.webp',
 ];
 
 self.addEventListener('install', (event) => {
@@ -46,6 +95,10 @@ self.addEventListener('install', (event) => {
       try { await cache.add(new Request(url, { cache: 'reload' })); } catch (e) { /* 개별 실패는 무시 */ }
     }));
     await self.skipWaiting();
+    // 원화는 설치를 붙잡지 않고 뒤에서 받아 둔다 (첫 화면이 빨리 뜨게)
+    Promise.all(ART.map(async (url) => {
+      try { await cache.add(new Request(url, { cache: 'reload' })); } catch (e) { /* 개별 실패는 무시 */ }
+    }));
   })());
 });
 

@@ -101,14 +101,14 @@ export function renderHome(root) {
     <div class="section game-section">
       <!-- v1.5.0 3단계 — 도파민존(놀이 모음) 허브 입구 -->
       <button class="dopa-card" data-dopa-open="1" type="button"
-        aria-label="도파민존 열기 — 말랑이 점프, 피젯보드, 철판 아이스크림">
+        aria-label="도파민존 열기 — 말랑이 점프, 피젯보드, 철판 아이스크림, 초코 구슬">
         <span class="dopa-stack" aria-hidden="true">
           <i class="ds1"></i><i class="ds2"></i><i class="ds3"></i>
         </span>
         <span class="dopa-copy">
           <span class="dopa-chip">NEW</span>
           <span class="dopa-name">도파민존</span>
-          <span class="dopa-desc">말랑이 점프 · 피젯보드 · 아이스크림</span>
+          <span class="dopa-desc">점프 · 피젯 · 아이스크림 · 초코 구슬</span>
         </span>
         <span class="gc-go">${PLAY}</span>
       </button>

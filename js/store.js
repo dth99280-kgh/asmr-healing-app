@@ -57,8 +57,10 @@ function defaults() {
     keycapSwitch: 'blue',
     keycapLayout: '2x3',
     lastToy: null,             // v1.4.0 — 마지막으로 만진 토이 (홈 '이어서' 진입)
-    best: { jump: 0, fidget: 0, iceRolls: 0 },   // v1.3.8 점프 · v1.5.0 3단계 도파민존
+    best: { jump: 0, fidget: 0, iceRolls: 0, choco: 0 },   // v1.3.8 점프 · v1.5.0 3단계 도파민존 · v1.6.0 초코
     iceTrays: 0,                // v1.5.0 3단계 — 다 긁어서 비운 철판 수
+    chocoTrays: 0,              // v1.6.0 — 다 깨서 비운 초콜릿 판 수
+    requests: [],              // v1.6.0 — ＋ 장난감 요청: 이 기기에 적어 둔 요청 (서버 없음)
     jumpPlays: 0,              // v1.3.8 — 미니게임 플레이 횟수
     createdAt: Date.now(),
   };
@@ -106,14 +108,30 @@ function merge(base, saved) {
     jump: num(saved.best && saved.best.jump),
     fidget: num(saved.best && saved.best.fidget),
     iceRolls: num(saved.best && saved.best.iceRolls),
+    choco: num(saved.best && saved.best.choco),
   };
   out.iceTrays = num(saved.iceTrays);
+  out.chocoTrays = num(saved.chocoTrays);
+  out.requests = Array.isArray(saved.requests)
+    ? saved.requests
+        .filter((r) => r && typeof r.text === 'string' && r.text.trim())
+        .slice(0, MAX_REQUESTS)
+        .map((r, i) => ({
+          id: String(r.id || `r${i}`).slice(0, 24),
+          text: String(r.text).trim().slice(0, REQUEST_MAX),
+          at: Number(r.at) || 0,
+        }))
+    : [];
   out.jumpPlays = Math.max(0, Math.min(1e7, Number(saved.jumpPlays) || 0));
   out.createdAt = Number(saved.createdAt) || base.createdAt;
   return out;
 }
 
 function clamp01(n) { return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0.75; }
+
+/* v1.6.0 — 장난감 요청: 이 기기에만 적어 두는 목록 */
+export const MAX_REQUESTS = 20;
+export const REQUEST_MAX = 120;
 
 /** 0 이상 정수로 다듬는다 (기록 계열) */
 function numOf(v) { return Math.max(0, Math.min(1e7, Math.round(Number(v) || 0))); }
@@ -284,6 +302,52 @@ export const store = {
     this.state.iceTrays = numOf(this.state.iceTrays) + Math.max(1, Math.round(n));
     this.save('ice');
     return this.state.iceTrays;
+  },
+
+  /* v1.6.0 — 초코 구슬: 가장 빨리 다 깬 시간 (0.1초 단위, 0 = 기록 없음) */
+  getBestChoco() { return numOf(this.state.best && this.state.best.choco); },
+
+  /** seconds(초) — 지금 판이 최단 기록이면 true (짧을수록 좋다) */
+  setBestChoco(seconds) {
+    const v = Math.round((Number(seconds) || 0) * 10);
+    if (!(v > 0)) return false;
+    if (!this.state.best) this.state.best = { jump: 0, fidget: 0, iceRolls: 0, choco: 0 };
+    const cur = this.getBestChoco();
+    if (cur > 0 && v >= cur) return false;
+    this.state.best.choco = v;
+    this.save('choco');
+    return true;
+  },
+
+  getChocoTrays() { return numOf(this.state.chocoTrays); },
+
+  addChocoTray(n = 1) {
+    this.state.chocoTrays = numOf(this.state.chocoTrays) + Math.max(1, Math.round(n));
+    this.save('choco');
+    return this.state.chocoTrays;
+  },
+
+  /* v1.6.0 — 장난감 요청 (기기 안에만 저장) */
+  getRequests() { return (this.state.requests || []).map((r) => ({ ...r })); },
+
+  addRequest(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, REQUEST_MAX);
+    if (!t) return null;
+    if (!Array.isArray(this.state.requests)) this.state.requests = [];
+    while (this.state.requests.length >= MAX_REQUESTS) this.state.requests.shift();
+    const item = { id: `q${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`, text: t, at: Date.now() };
+    this.state.requests.push(item);
+    this.save('requests');
+    return item;
+  },
+
+  removeRequest(id) {
+    if (!Array.isArray(this.state.requests)) return false;
+    const i = this.state.requests.findIndex((r) => r.id === id);
+    if (i < 0) return false;
+    this.state.requests.splice(i, 1);
+    this.save('requests');
+    return true;
   },
 
   reset() {

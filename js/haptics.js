@@ -35,6 +35,13 @@ export const VIB = {
   iceRoll: 8,
   iceDone: [10, 30, 14, 30, 20],
 
+  /* 도파민존 — 초코 구슬 (v1.6.0) */
+  chocoHit: 6,
+  chocoCrack: [9, 12, 8],
+  chocoBreak: [14, 16, 11, 14, 9],
+  chocoBounce: 5,
+  chocoDone: [9, 24, 12, 24, 16],
+
   /* 말랑이 */
   squishPress: [14, 12, 8],
   squishDrag: [5, 10, 5],
@@ -102,6 +109,10 @@ export const VIB_TOY = {
   icecream: {
     scrape: 'iceScrape', roll: 'iceRoll', newtray: 'iceDone', done: 'iceDone',
   },
+  choco: {
+    pick: 'chocoHit', flick: 'chocoHit', crack: 'chocoCrack', break: 'chocoBreak',
+    bounce: 'chocoBounce', done: 'chocoDone', newtray: 'chocoDone',
+  },
 };
 
 /** 설정 화면에 보여줄 짧은 안내 — 어떤 상황을 패턴으로 나눴는지 */
@@ -113,6 +124,7 @@ export const VIB_GUIDE = [
   { key: 'soap', label: '자르기' },
   { key: 'sand', label: '모래 관통' },
   { key: 'fidget', label: '피젯보드 5종' },
+  { key: 'choco', label: '초코 구슬 깨기' },
   { key: 'result', label: '성공·실패·보상' },
 ];
 

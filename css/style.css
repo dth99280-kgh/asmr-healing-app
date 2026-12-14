@@ -655,7 +655,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:2px solid #ffb
 }
 .toy-tabs::-webkit-scrollbar{display:none}
 .toy-tab{
-  flex:0 0 auto;width:52px;scroll-snap-align:center;
+  flex:0 0 auto;width:52px;scroll-snap-align:center;position:relative;
   display:flex;flex-direction:column;align-items:center;gap:2px;
   transition:transform .18s var(--ease);
 }
@@ -1729,3 +1729,183 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:2px solid #ffb
     mask-image:linear-gradient(90deg,#000 0,#000 86%,rgba(0,0,0,.25) 100%);
   }
 }
+
+/* ══════════════════════════════════════════════════════════
+   v1.6.0 4단계 — 몰입 모드 · ＋ 장난감 요청 · 키캡 시트 3섹션
+   ══════════════════════════════════════════════════════════ */
+
+/* ── 도파민존 ④ 초코 구슬 아이콘 (허브 카드) ── */
+.di-choco{left:7px;top:9px;width:26px;height:20px;border-radius:5px;
+  background:
+    repeating-linear-gradient(90deg,rgba(255,244,232,.34) 0 1px,transparent 1px 13px),
+    repeating-linear-gradient(0deg,rgba(255,244,232,.34) 0 1px,transparent 1px 10px),
+    linear-gradient(160deg,#dcab82,#a76a48);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.45),0 3px 6px -4px rgba(120,70,40,.7)}
+.di-choco.c2{left:10px;top:32px;width:12px;height:9px;border-radius:3px;
+  background:linear-gradient(160deg,#c08a62,#8f5c40);opacity:.95;transform:rotate(-8deg)}
+.di-marble{right:6px;bottom:7px;width:20px;height:20px;border-radius:50%;
+  background:radial-gradient(circle at 34% 30%,#fff,#dcebff 55%,#a9c6ee);
+  border:1.5px solid rgba(255,255,255,.92);
+  box-shadow:0 3px 6px -4px rgba(110,90,140,.8);
+  animation:gcHop 2.4s var(--ease) infinite}
+
+/* ── 하단 우측 도구 — 몰입 · ＋ 장난감 요청 ── */
+.panel-foot{display:flex;align-items:center;justify-content:flex-end;gap:7px;margin-top:9px}
+.panel-mini{
+  height:44px;display:inline-flex;align-items:center;gap:6px;padding:0 13px;border-radius:14px;
+  background:rgba(255,255,255,.72);border:1.4px solid rgba(210,180,205,.42);
+  color:#7b6b8c;font-size:11px;font-weight:900;letter-spacing:-.02em;
+  transition:transform .16s var(--ease),background .2s,border-color .2s;
+}
+.panel-mini svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.panel-mini:active{transform:scale(.96);background:rgba(255,255,255,.95)}
+.panel-mini.accent{
+  background:linear-gradient(150deg,rgba(255,255,255,.95),rgba(255,236,244,.92));
+  border-color:rgba(255,178,205,.75);color:#b84568;
+  box-shadow:0 8px 18px -14px rgba(200,90,140,.9);
+}
+.pm-plus{font-size:14px;font-weight:900;line-height:1;margin-top:-1px}
+
+/* 몰입 모드에서만 보이는 '복귀' 힌트 — 무대 오른쪽 아래 */
+.focus-exit{
+  position:absolute;right:14px;bottom:calc(16px + var(--safe-b));z-index:7;
+  height:44px;display:flex;align-items:center;gap:6px;padding:0 14px 0 11px;border-radius:999px;
+  background:rgba(255,255,255,.78);border:1px solid rgba(255,255,255,.95);
+  color:#6f6579;font-size:11px;font-weight:900;
+  box-shadow:var(--sh-sm);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  opacity:.78;transition:opacity .2s,transform .18s var(--ease);
+}
+.focus-exit svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.focus-exit[hidden]{display:none}
+.focus-exit:active{opacity:1;transform:scale(.96)}
+
+/* 몰입 모드 — UI를 걷어내고 장난감만 크게 */
+.play.is-focus .play-top,
+.play.is-focus .toy-tabs-wrap,
+.play.is-focus .play-bottom,
+.play.is-focus .panel-foot,
+.play.is-focus .hint{display:none}
+.play.is-focus .stage{border-radius:0}
+.play.is-focus .play-flash{opacity:0}
+
+/* ── 키캡 디자인 시트 3섹션 ── */
+.ds-sections{
+  flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;padding-bottom:4px;
+}
+.ds-sections::-webkit-scrollbar{width:0}
+.ds-sec{margin-top:12px}
+.ds-sec[hidden]{display:none}
+.ds-sec:first-child{margin-top:6px}
+.ds-sec-title{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  margin:0 2px 7px;padding:0;font-weight:900;
+}
+.ds-sec-title span{
+  font-size:10.5px;font-weight:900;letter-spacing:.09em;color:#8a7799;
+  display:inline-flex;align-items:center;gap:6px;
+}
+.ds-sec-title span::before{
+  content:"";width:5px;height:5px;border-radius:50%;background:rgba(184,69,104,.55);
+}
+.ds-sec-title em{
+  font-style:normal;font-size:10px;font-weight:800;color:#b84568;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62%;
+}
+.ds-sec .ds-grid{
+  margin-top:0;max-height:min(38vh,340px);overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;padding:2px;border-radius:14px;
+}
+.ds-sec .ds-grid::-webkit-scrollbar{width:0}
+#ds-sec-design{position:relative}
+#ds-sec-design::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:18px;pointer-events:none;
+  background:linear-gradient(rgba(255,251,252,0),rgba(255,249,252,.92));
+  border-radius:0 0 14px 14px;
+}
+.ds-sec .switch-row{padding-bottom:2px}
+.ds-sec .layout-row{margin-top:0}
+.design-sheet .ds-sections{min-height:0}
+.ds-sections .ds-custom{margin-top:14px}
+
+/* ── ＋ 장난감 요청 시트 ── */
+#request-back{z-index:69}
+#request-sheet{z-index:70}
+.rq-body{padding:2px 2px 8px}
+.rq-label{display:block;margin:2px 2px 7px;font-size:11px;font-weight:900;letter-spacing:.02em;color:#584c68}
+.rq-input{
+  width:100%;min-height:78px;resize:none;display:block;
+  padding:11px 12px;border-radius:16px;
+  background:rgba(255,255,255,.88);border:1.5px solid rgba(210,180,205,.5);
+  font-family:inherit;font-size:13px;line-height:1.5;color:#4b4258;
+  outline:none;transition:border-color .2s,box-shadow .2s;
+}
+.rq-input:focus{border-color:rgba(255,150,185,.95);box-shadow:0 0 0 3px rgba(255,205,222,.4)}
+.rq-input::placeholder{color:#a99bb4}
+.rq-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px}
+.rq-count{font-size:10px;font-weight:800;color:var(--ink-faint);font-variant-numeric:tabular-nums}
+.rq-save{height:44px;padding:0 16px;border-radius:14px;font-size:12px}
+.rq-save:disabled{opacity:.42}
+.rq-note{display:flex;align-items:center;gap:6px;margin:9px 2px 0;font-size:10px;font-weight:700;color:var(--ink-faint)}
+.rq-dot{width:6px;height:6px;border-radius:50%;background:#7fc7a8;flex:0 0 6px}
+.rq-list-head{margin:16px 2px 8px}
+.rq-list-head h3{margin:0;font-size:11.5px;font-weight:900;color:#584c68;display:flex;align-items:baseline;gap:4px}
+.rq-list-head em{font-style:normal;color:#b84568}
+.rq-list-head small{font-size:9px;font-weight:800;color:var(--ink-faint);margin-left:auto}
+.rq-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.rq-item{
+  display:flex;align-items:center;gap:8px;padding:8px 6px 8px 12px;border-radius:14px;
+  background:rgba(255,255,255,.74);border:1px solid rgba(255,255,255,.96);
+  box-shadow:0 6px 14px -14px rgba(94,72,112,.6);
+}
+.rq-text{flex:1;min-width:0;font-size:12px;font-weight:700;color:#4b4258;line-height:1.45;word-break:break-word}
+.rq-when{font-size:9px;font-weight:800;color:var(--ink-faint);flex:0 0 auto}
+.rq-del{
+  width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;
+  border-radius:50%;background:rgba(255,236,242,.9);color:#b84568;
+  transition:transform .16s var(--ease);
+}
+.rq-del svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.rq-del:active{transform:scale(.92)}
+.rq-empty{
+  padding:18px 10px;text-align:center;font-size:11px;font-weight:700;color:var(--ink-faint);
+  border-radius:14px;background:rgba(255,255,255,.55);
+}
+
+/* ── 좁은 화면 · 가로 모드 ── */
+@media (max-width:362px){
+  .ds-sec-title span{font-size:10px}
+  .rq-input{font-size:12.5px}
+  .panel-foot{gap:6px;margin-top:8px}
+  .panel-mini{padding:0 10px;font-size:10.5px}
+  /* 아주 좁은 화면: 하단 효과음·진동 토글(상단과 중복)과 키 배열(디자인 시트 '배열' 섹션에 있음)은
+     접어서 무대를 지킨다 */
+  .play-bottom .toggle-row{display:none}
+  .play-bottom .layout-row{display:none}
+}
+@media (orientation:landscape) and (max-height:560px){
+  .panel-foot{margin-top:7px}
+  .panel-mini{height:44px}
+}
+@media (prefers-reduced-motion: reduce){
+  .di-marble{animation:none}
+  .panel-mini,.focus-exit,.ds-sec{transition-duration:.01ms}
+}
+.design-sheet .ds-custom{flex:0 0 auto}
+
+/* v1.6.0 4단계 — 상단 원형 탭의 커스텀 탭과 NEW/HOT 배지 */
+.toy-tab .flag{position:absolute;top:-3px;right:-4px;margin-left:0;height:14px;padding:0 5px;font-size:7px;z-index:2}
+.toy-tab-custom .tt-art{
+  background:linear-gradient(140deg,#fff4fb,#eef2ff 55%,#eafaf3);
+  border:1.4px solid rgba(255,210,228,.9);
+}
+.toy-tab-custom .ct-dot{position:absolute;border-radius:50%;display:block}
+.toy-tab-custom .ct-dot.d1{left:9px;top:9px;width:11px;height:11px;background:linear-gradient(140deg,#ffd0e2,#ff9fbd)}
+.toy-tab-custom .ct-dot.d2{right:8px;top:12px;width:9px;height:9px;background:linear-gradient(140deg,#d9ecff,#a9c9f2)}
+.toy-tab-custom .ct-dot.d3{left:16px;bottom:8px;width:8px;height:8px;background:linear-gradient(140deg,#d6f7ea,#8fd9c4)}
+.toy-tab-custom .ct-plus{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;font-size:15px;font-weight:900;color:#b84568}
+.toy-tab-custom:active .tt-art{transform:scale(.92)}
+
+/* v1.6.0 — 디자인 시트 썸네일: 본체와 같은 그림(캔버스) */
+.ds-item .sw.sw-img{background-color:rgba(255,255,255,.55);box-shadow:none}
+.ds-item .sw.sw-img::after{display:none}

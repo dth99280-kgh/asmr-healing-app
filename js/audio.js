@@ -1374,6 +1374,152 @@ export class AudioEngine {
     });
   }
 
+  /* ── v1.6.0 도파민존 ④ 초코 구슬 ─────────────────── */
+  /** 구슬이 초콜릿 판 위를 굴러가는 짧은 데굴 — 세기에 따라 밝기만 오른다 */
+  chocoFlick(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const r = (a, b) => a + Math.random() * (b - a);
+    const P = Math.max(0.2, Math.min(1.2, Number(power) || 0.6));
+    const n = this._noiseSrc(t, 0.07);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = r(1400, 2400) + P * 900; bp.Q.value = r(1.2, 2.4);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.045 * P, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    n.connect(bp); bp.connect(g); g.connect(this.bus);
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(r(2600, 3400), t);
+    o.frequency.exponentialRampToValueAtTime(r(1900, 2400), t + 0.05);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.016 * P, t + 0.004);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    o.connect(og); og.connect(this.bus);
+    o.start(t); o.stop(t + 0.07);
+  }
+
+  /** 초콜릿에 금이 가는 아그작 — 짧고 바삭한 두어 알갱이 */
+  chocoCrack(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const r = (a, b) => a + Math.random() * (b - a);
+    const P = Math.max(0.3, Math.min(1.3, Number(power) || 0.8));
+    for (let i = 0; i < 3; i++) {
+      const st = t + i * r(0.008, 0.02);
+      const n = this._noiseSrc(st, 0.05);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = r(2200, 3800); bp.Q.value = r(1.6, 3.2);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.1 * P * r(0.7, 1), st + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + r(0.02, 0.04));
+      n.connect(bp); bp.connect(g); g.connect(this.bus);
+    }
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(r(760, 980), t);
+    o.frequency.exponentialRampToValueAtTime(r(420, 520), t + 0.05);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.055 * P, t + 0.003);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    o.connect(og); og.connect(this.bus);
+    o.start(t); o.stop(t + 0.08);
+  }
+
+  /** 초콜릿이 파삭 깨지는 소리 — 부스러기 잔향 + 낮은 툭 */
+  chocoBreak(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const r = (a, b) => a + Math.random() * (b - a);
+    const P = Math.max(0.35, Math.min(1.3, Number(power) || 0.9));
+    const n = this._noiseSrc(t, 0.28);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = r(1100, 1700);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.24 * P, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    n.connect(hp); hp.connect(g); g.connect(this.bus); g.connect(this.revSend);
+    for (let i = 0; i < 5; i++) {
+      const st = t + 0.01 + Math.random() * 0.16;
+      const n2 = this._noiseSrc(st, 0.03);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = r(2400, 4600); bp.Q.value = r(2, 4);
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.0001, st);
+      g2.gain.exponentialRampToValueAtTime(0.05 * P * r(0.5, 1), st + 0.002);
+      g2.gain.exponentialRampToValueAtTime(0.0001, st + r(0.012, 0.03));
+      n2.connect(bp); bp.connect(g2); g2.connect(this.bus);
+    }
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(190, t);
+    o.frequency.exponentialRampToValueAtTime(96, t + 0.11);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.13 * P, t + 0.005);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    o.connect(og); og.connect(this.bus);
+    o.start(t); o.stop(t + 0.15);
+  }
+
+  /** 구슬이 쟁반 벽에 부딪히는 또각 */
+  chocoBounce(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.2, Math.min(1.2, Number(power) || 0.5));
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(620, t);
+    o.frequency.exponentialRampToValueAtTime(380, t + 0.06);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.06 * P, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + 0.09);
+  }
+
+  /** 한 판 다 깼을 때 — 세 음이 올라가는 종 */
+  chocoDone() {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    [660, 880, 1180].forEach((f, i) => {
+      const st = t + i * 0.09;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f, st);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.1, st + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.34);
+      o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+      o.start(st); o.stop(st + 0.36);
+    });
+  }
+
+  /** 새 초콜릿 판이 깔리는 소리 — 낮은 두 음 */
+  chocoNew() {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    [420, 560].forEach((f, i) => {
+      const st = t + i * 0.1;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f, st);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.exponentialRampToValueAtTime(0.08, st + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.28);
+      o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+      o.start(st); o.stop(st + 0.3);
+    });
+  }
+
   /* ══════════════════════════════════════════════════════
      v1.5.0 — 나만의 커스텀 소리 3종
      말랑  : 부드러운 저음 쫀득 (사인 몸통 + 낮게 깔리는 노이즈)
