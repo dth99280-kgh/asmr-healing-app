@@ -165,7 +165,7 @@ export class AsmrToy {
     this.lastPt = { x, y };
     this.lean.x = clamp((x - this.w * 0.5) / (this.w * 0.5), -1, 1) * 4;
     this.lean.y = clamp((y - this.h * 0.5) / (this.h * 0.5), -1, 1) * 3;
-    this.trail.push({ x, y, life: 0, max: this.kind === 'dog' ? 0.55 : 0.85, power });
+    this.trail.push({ x, y, life: 0, max: this.kind === 'mic' ? 1.8 : this.kind === 'dog' ? 1.1 : 0.9, power });
     if (this.trail.length > 40) this.trail.shift();
 
     // 소리 — 빠른 문지름은 자주, 느린 문지름은 성기게
@@ -491,10 +491,12 @@ export class AsmrToy {
     for (let i = 1; i < this.trail.length; i++) {
       const a = this.trail[i - 1], b = this.trail[i];
       const k = b.life / b.max;
-      const alpha = (1 - k) * 0.35 * Math.min(1, b.power);
+      const alpha = (1 - k) * (this.kind === 'mic' ? 0.62 : 0.38) * Math.min(1, b.power);
       ctx.strokeStyle = this.kind === 'dog'
         ? `rgba(255,226,180,${alpha.toFixed(3)})`
-        : `rgba(255,255,255,${alpha.toFixed(3)})`;
+        : this.kind === 'mic'
+          ? `rgba(255,246,250,${alpha.toFixed(3)})`
+          : `rgba(255,255,255,${alpha.toFixed(3)})`;
       ctx.lineWidth = Math.max(2, Math.min(this.w, this.h) * 0.035 * (1 - k * 0.5));
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
