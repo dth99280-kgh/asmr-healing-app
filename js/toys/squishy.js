@@ -41,7 +41,7 @@ export const SQUISHY_THEMES = [
     c1: '#fffef0', c2: '#fbf0b4', c3: '#f0dc85', deep: '#d9bf5e', shadow: '#bfa348',
     cheek: '#ffae83', eye: '#6b4a34', surface: 'gamjabang', shape: 'gamja',
     gloss: 0.78, spec: 0.82, grainMul: 1.05, sssMul: 0.85, bg: 'autumn',
-    stops: [[0, '#fffde8'], [0.20, '#fdf6c6'], [0.52, '#f6e79e'], [0.80, '#ecd67e'], [1, '#dcc266']],
+    stops: [[0, '#fff6cf'], [0.20, '#fbeeb0'], [0.52, '#f4e08a'], [0.80, '#e8cf72'], [1, '#d4b95c']],
   },
   {
     id: 'melon', name: '수박 샤베트', swatch: 'linear-gradient(150deg,#ff8f9f,#b3203c)',
@@ -54,7 +54,7 @@ export const SQUISHY_THEMES = [
     id: 'soapcrunch', name: '비누 크런치', swatch: 'linear-gradient(150deg,#ffffff,#ded9ee)',
     c1: '#ffffff', c2: '#fbfaff', c3: '#efedf7', deep: '#cfc9e2', shadow: '#b3adc9',
     cheek: '#ffc0d0', eye: '#4a4258', surface: 'soap', shape: 'soap',
-    gloss: 1.35, spec: 1.18, grainMul: 0.40, sssMul: 1.15, bg: 'pastel',
+    gloss: 0.95, spec: 0.72, grainMul: 0.45, sssMul: 1.05, bg: 'pastel',
     stops: [[0, '#ffffff'], [0.22, '#fdfcff'], [0.55, '#f6f4fc'], [0.82, '#eae7f5'], [1, '#ddd8ed']],
   },
   /* v1.5.0 2단계 — 말랑이 새 디자인 4종 (deco = 몸통 위에 실제로 그리는 표면 디테일) */
@@ -194,9 +194,9 @@ const SHAPES = {
   rock: (a) => 1 + 0.030 * Math.sin(3 * a + 1.1) + 0.026 * Math.sin(5 * a + 2.3) + 0.016 * Math.sin(7 * a + 0.6),
   potato: (a) => 1 + 0.105 * Math.cos(2 * a) + 0.030 * Math.cos(a) - 0.02 * Math.sin(a),
   /* v1.7.2 — 기존 4종 보정 */
-  gamja: (a) => 1 + 0.085 * Math.cos(2 * a + 0.55) + 0.030 * Math.cos(3 * a + 1.9)
-    + 0.016 * Math.sin(5 * a + 0.6),
-  soap: (a) => barProfile(a, 3.0, 1.26, 0.80),
+  gamja: (a) => (1 + 0.090 * Math.cos(2 * a + 0.55) + 0.032 * Math.cos(3 * a + 1.9)
+    + 0.018 * Math.sin(5 * a + 0.6)) * (1 - 0.15 * Math.abs(Math.sin(a))),
+  soap: (a) => barProfile(a, 3.0, 1.34, 0.64),
   butterstick: (a) => barProfile(a, 4.4, 1.30, 0.80),
 };
 
