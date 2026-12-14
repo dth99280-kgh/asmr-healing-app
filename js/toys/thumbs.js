@@ -6,6 +6,8 @@
 
 import { WAX_SHAPES } from './waxShapes.js';
 import { KEYCAP_SPECIALS } from './keycapSpecials.js';
+import { squishyThumb, SQUISHY_THEMES } from './squishy.js';
+import { ART } from '../draw.js';
 import {
   spriteMode, sprite, spriteOK, drawSprite, SPRITE_IDS, WAX_FILE,
 } from './art.js';
@@ -50,6 +52,16 @@ export function designThumb(toyId, theme, size = 80) {
   const sid = spriteMode() ? spriteIdFor(toyId, theme) : null;
   if (sid) sprite(toyId, sid);              // 아직 안 받았으면 지금 받기 시작
   const useSprite = !!(sid && spriteOK(toyId, sid));
+  // v1.7.1 — 말랑이는 몸통을 무대와 같은 그림으로 직접 구워 쓴다
+  if (toyId === 'squishy') {
+    const idx = SQUISHY_THEMES.indexOf(theme);
+    const key = `squishy|${theme.id}|${size}|sq-${ART.get()}`;
+    if (cache.has(key)) return cache.get(key);
+    let url = '';
+    try { url = squishyThumb(idx < 0 ? 0 : idx, size); } catch (e) { url = ''; }
+    cache.set(key, url);
+    return url;
+  }
   const key = `${toyId}|${theme.id}|${size}|${useSprite ? 'spr' : 'proc'}`;
   if (cache.has(key)) return cache.get(key);
   let url = '';

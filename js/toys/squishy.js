@@ -8,6 +8,7 @@ import {
   ART, mulberry,
 } from '../draw.js';
 import { emit } from './act.js';
+import { paintSurface } from './squishySurface.js';
 
 export const SQUISHY_THEMES = [
   {
@@ -67,7 +68,123 @@ export const SQUISHY_THEMES = [
     c1: '#f9ecdc', c2: '#e2bfa0', c3: '#b07d58', deep: '#7d5134', shadow: '#6a432a',
     cheek: '#ff9f8a', eye: '#3f2a1c', deco: 'choco', gloss: 1.05, bg: 'choco',
   },
+
+  /* ══ v1.7.1 — 말랑꾹 말랑이 11종 ══════════════════════════
+     stops   : 몸통 세로 그라데이션을 직접 지정 (없으면 c1~deep 자동)
+     surface : 몸통 텍스처에 구워 넣는 표면 무늬 (squishySurface.js)
+     deco    : 매 프레임 실루엣을 따라 그리는 장식
+     shape   : 실루엣 프로필 (SHAPES) — 없으면 둥근 공
+     gloss/spec/grain/sss/rim : 셰이딩 배율 */
+  {
+    id: 'mango', name: '망고 크런치', swatch: 'linear-gradient(150deg,#e9f4a4,#f0d24e 55%,#e0b23a)',
+    c1: '#f4fbc0', c2: '#dce96c', c3: '#f0dc52', deep: '#e0b83c', shadow: '#c49a2a',
+    cheek: '#ff9c62', eye: '#4d3f16', deco: 'mango', surface: 'mango', shape: 'mango',
+    gloss: 1.30, spec: 1.10, grainMul: 0.35, sssMul: 0.55, bg: 'yuzu',
+    stops: [[0, '#eef6a8'], [0.16, '#cfe163'], [0.40, '#eae264'], [0.68, '#f3d752'], [1, '#e6bf3c']],
+  },
+  {
+    id: 'mandu', name: '만두 슬라임', swatch: 'linear-gradient(150deg,#fff2f6,#f7a8bb)',
+    c1: '#fff7f9', c2: '#ffd6e0', c3: '#f7a8bb', deep: '#e58ba2', shadow: '#cf738d',
+    cheek: '#ff6f92', eye: '#6a3547', deco: 'dumpling', surface: 'dumpling',
+    gloss: 1.42, spec: 1.12, grainMul: 0.45, sssMul: 1.10, bg: 'steam',
+    stops: [[0, '#fff8fa'], [0.20, '#ffe2e9'], [0.52, '#fbb3c4'], [0.80, '#f191a8'], [1, '#e5798f']],
+  },
+  {
+    id: 'cheese', name: '치즈 크런치', swatch: 'linear-gradient(150deg,#fffbe4,#f2dd8e)',
+    c1: '#fffce8', c2: '#f9eec0', c3: '#f2dd8e', deep: '#e3c76b', shadow: '#c9a94e',
+    cheek: '#ffc08a', eye: '#7a5a16', deco: 'cheese', surface: 'cheese', shape: 'cube',
+    gloss: 0.52, spec: 0.62, grainMul: 1.25, sssMul: 0.70, rimMul: 0.85, bg: 'pastel',
+    stops: [[0, '#fffdf0'], [0.22, '#fdf3c8'], [0.56, '#f6e49c'], [0.84, '#edd477'], [1, '#e0c25c']],
+  },
+  {
+    id: 'kiwi', name: '키위 샤베트', swatch: 'linear-gradient(150deg,#f2ffd9,#a9d45c 60%,#7fb23c)',
+    c1: '#f6ffdd', c2: '#cfe98a', c3: '#a9d45c', deep: '#8ab944', shadow: '#6f9c34',
+    cheek: '#ffd6b0', eye: '#37501c', deco: 'kiwi', surface: 'kiwi',
+    gloss: 1.15, spec: 1.02, grainMul: 0.55, sssMul: 0.95, bg: 'pastel',
+    stops: [[0, '#f4ffd4'], [0.20, '#dcef92'], [0.50, '#b6dc63'], [0.80, '#96c448'], [1, '#7dab38']],
+  },
+  {
+    id: 'pudding', name: '푸딩 크런치', swatch: 'linear-gradient(150deg,#8a4218 12%,#ffce8a 30%,#f5a93f)',
+    c1: '#fff4dc', c2: '#ffd79a', c3: '#f6ac42', deep: '#e08c26', shadow: '#bd6f18',
+    cheek: '#ff9f7a', eye: '#5a3a12', deco: 'pudding', surface: 'pudding', shape: 'pudding',
+    gloss: 1.48, spec: 1.20, grainMul: 0.55, sssMul: 1.15, bg: 'candy',
+    stops: [[0, '#ffeccc'], [0.18, '#ffddad'], [0.46, '#fbc06a'], [0.76, '#f2a53a'], [1, '#dd8b24']],
+  },
+  {
+    id: 'morningbread', name: '모닝빵', swatch: 'linear-gradient(150deg,#f9927c 8%,#ffc48e 45%,#f7dc98)',
+    c1: '#fff8ee', c2: '#ffdcb4', c3: '#ffbf92', deep: '#f2a072', shadow: '#d9855c',
+    cheek: '#ff8f7c', eye: '#6b4630', deco: 'morning', surface: 'morning',
+    gloss: 0.88, spec: 0.86, grainMul: 1.10, sssMul: 0.85, bg: 'steam',
+    stops: [[0, '#fa9a82'], [0.14, '#ffb08e'], [0.34, '#ffc99c'], [0.62, '#fdd79e'], [1, '#f6dc9a']],
+  },
+  {
+    id: 'aurora', name: '오로라', swatch: 'linear-gradient(120deg,#ffb6e2,#c3a6ff 38%,#9ec4ff 66%,#9ef0d4)',
+    c1: '#ffe4f6', c2: '#d9c4ff', c3: '#b9c8ff', deep: '#9b8fe0', shadow: '#8478cc',
+    cheek: '#ff9ed2', eye: '#4b3f7a', deco: 'aurora', surface: 'aurora',
+    gloss: 1.55, spec: 1.25, grainMul: 0.30, sssMul: 1.20, bg: 'sparkle',
+    stops: [[0, '#ffd9f2'], [0.26, '#d9b8ff'], [0.54, '#b0b8ff'], [0.80, '#a8ecdc'], [1, '#bfe4ff']],
+  },
+  {
+    id: 'poop', name: '똥', swatch: 'linear-gradient(150deg,#c99a72,#8a5634 60%,#6d3f22)',
+    c1: '#cf9f77', c2: '#b8815a', c3: '#a06a45', deep: '#875331', shadow: '#6b3d20',
+    cheek: '#ff9d84', eye: '#37210f', deco: 'poop', surface: 'poop', shape: 'poop',
+    gloss: 1.40, spec: 1.10, grainMul: 0.60, sssMul: 0.55, bg: 'choco',
+    stops: [[0, '#cfa079'], [0.22, '#c08a61'], [0.52, '#ad7550'], [0.80, '#98603e'], [1, '#7d4a2c']],
+  },
+  {
+    id: 'milkbread', name: '우유빵', swatch: 'linear-gradient(150deg,#ffffff,#f7efe6)',
+    c1: '#ffffff', c2: '#fffdfa', c3: '#fdf7f1', deep: '#f2e8de', shadow: '#e2d5c9',
+    cheek: '#ffd3cb', eye: '#7d6f66', deco: 'milkbread', surface: 'milkbread',
+    gloss: 0.62, spec: 0.70, grainMul: 1.05, sssMul: 0.60, rimMul: 1.10, bg: 'clouds',
+    stops: [[0, '#ffffff'], [0.24, '#fffdfb'], [0.58, '#fdf8f3'], [0.84, '#f8f1ea'], [1, '#f1e7dd']],
+  },
+  {
+    id: 'rock', name: '돌 크런치', swatch: 'linear-gradient(150deg,#8a8a94,#585862 58%,#3b3b46)',
+    c1: '#8a8a94', c2: '#75757f', c3: '#61616b', deep: '#4e4e58', shadow: '#3a3a44',
+    cheek: '#ff9ab4', eye: '#231d2b', deco: 'rock', surface: 'rock', shape: 'rock',
+    gloss: 0.30, spec: 0.34, grainMul: 1.65, sssMul: 0.40, rimMul: 0.18, bg: 'night',
+    stops: [[0, '#8f8f9a'], [0.22, '#7b7b86'], [0.55, '#66666f'], [0.82, '#55555e'], [1, '#464650']],
+  },
+  {
+    id: 'potato', name: '물감자', swatch: 'linear-gradient(150deg,#fffdee,#eede9a 60%,#d8c274)',
+    c1: '#fffdef', c2: '#f8f0c4', c3: '#eede9a', deep: '#ddc87c', shadow: '#c3ab5e',
+    cheek: '#ffc9a0', eye: '#6b5a2e', deco: 'potato', surface: 'potato', shape: 'potato',
+    gloss: 0.95, spec: 0.92, grainMul: 1.15, sssMul: 0.80, bg: 'autumn',
+    stops: [[0, '#fffef2'], [0.24, '#fbf4cf'], [0.56, '#f3e6aa'], [0.82, '#e9d994'], [1, '#dcc87e']],
+  },
 ];
+
+/* ── v1.7.1 실루엣 프로필 — 반지름 배율(각도) ─────────────────
+   각도 a: x = cos(a), y = sin(a) (y는 아래로). 1이면 둥근 공.
+   물리(스프링·당김)는 그대로 두고 쉬는 모양만 바꾼다. */
+const SQ = (v) => v * v;
+const SHAPES = {
+  mango: (a) => 1 + 0.055 * Math.sin(a) + 0.022 * Math.cos(2 * a),
+  cube: (a) => {
+    const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+    const k = Math.pow(Math.pow(c, 3.4) + Math.pow(s, 3.4), 1 / 3.4) || 1;
+    return 0.985 / k;
+  },
+  pudding: (a) => 1 + 0.135 * Math.sin(a),
+  poop: (a) => 1 + 0.10 * Math.sin(a) + 0.018 * Math.cos(3 * a),
+  rock: (a) => 1 + 0.030 * Math.sin(3 * a + 1.1) + 0.026 * Math.sin(5 * a + 2.3) + 0.016 * Math.sin(7 * a + 0.6),
+  potato: (a) => 1 + 0.105 * Math.cos(2 * a) + 0.030 * Math.cos(a) - 0.02 * Math.sin(a),
+};
+
+/** 프로필의 최대·최소 배율과 면적 배율(원 대비)을 한 번만 계산 */
+function shapeMetrics(fn) {
+  if (!fn) return { max: 1, min: 1, area: 1 };
+  let max = 0, min = 9, area = 0;
+  const n = 180;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const r = fn(a);
+    max = Math.max(max, r);
+    min = Math.min(min, r);
+    area += 0.5 * SQ(r) * ((Math.PI * 2) / n);
+  }
+  return { max, min, area: area / Math.PI };
+}
 
 const N = 18;
 const TAU = Math.PI * 2;
@@ -93,6 +210,27 @@ const ART_STYLE = {
   },
 };
 
+/* ── v1.7.1 — 디자인 시트 썸네일: 무대와 같은 그림을 작게 구워 돌려준다 ── */
+export function squishyThumb(themeIndex, size = 76) {
+  if (typeof document === 'undefined') return '';
+  const px = Math.max(48, Math.round(size * 1.5));
+  const c = document.createElement('canvas');
+  c.width = px; c.height = px;
+  const ctx = c.getContext('2d');
+  const toy = new Squishy({ theme: themeIndex, idle: true });
+  toy.noShadow = true;
+  toy.w = px; toy.h = px;
+  toy.cx = px / 2;
+  toy.cy = px * 0.465;
+  toy.R = px * 0.395;
+  toy._initPoints();
+  toy._seedSparkle();
+  toy._toyKey = '';
+  toy.update(0.016);
+  toy.draw(ctx);
+  return c.toDataURL('image/png');
+}
+
 export class Squishy {
   constructor({ audio = null, haptic = null, onAction = null, theme = 0, idle = false } = {}) {
     this.type = 'squishy';
@@ -103,6 +241,7 @@ export class Squishy {
     this.onAction = onAction;
     this.idle = idle;
     this.theme = theme % SQUISHY_THEMES.length;
+    this._syncShape();
     this.pts = [];
     this.dents = new Map();
     this.t = 0;
@@ -139,9 +278,46 @@ export class Squishy {
 
   setTheme(i) {
     this.theme = ((i % SQUISHY_THEMES.length) + SQUISHY_THEMES.length) % SQUISHY_THEMES.length;
+    this._syncShape();
     this._toyKey = ''; // 다음 프레임에 재질 텍스처 재생성
   }
   get themeInfo() { return SQUISHY_THEMES[this.theme]; }
+
+  /* v1.7.1 — 테마의 실루엣 프로필을 갈아 끼운다 */
+  _syncShape() {
+    const key = this.themeInfo.shape || '';
+    if (key === (this._shapeKey || '')) return;
+    this._shapeKey = key;
+    this._shapeFn = SHAPES[key] || null;
+    const m = shapeMetrics(this._shapeFn);
+    this._shapeMax = m.max;
+    this._shapeArea = m.area;
+    this._toyKey = '';
+  }
+
+  /** 각도별 실루엣 배율 */
+  _sh(ang) {
+    return this._shapeFn ? this._shapeFn(ang) : 1;
+  }
+
+  /** 테마별 셰이딩 배율을 입힌 스타일 (테마·시안별로 한 번만 만든다) */
+  _style() {
+    const V = ART.variant;
+    const key = `${V}|${this.theme}`;
+    if (this._styleKey === key) return this._styleCache;
+    const base = ART_STYLE[V] || ART_STYLE.A;
+    const T = this.themeInfo;
+    this._styleCache = {
+      ...base,
+      gloss: base.gloss * (T.gloss ?? 1),
+      spec: base.spec * (T.spec ?? 1),
+      sss: base.sss * (T.sssMul ?? 1),
+      grain: base.grain * (T.grainMul ?? 1),
+      rim: base.rim * (T.rimMul ?? 1),
+    };
+    this._styleKey = key;
+    return this._styleCache;
+  }
 
   /** 사진 텍스처 (null이면 기본 질감). 버전이 바뀌면 몸통 레이어를 다시 굽는다 */
   setPhotoTexture(canvas, version = 0, name = '') {
@@ -176,8 +352,9 @@ export class Squishy {
     this.pts = [];
     for (let i = 0; i < N; i++) {
       const ang = (i / N) * TAU - Math.PI / 2;
+      const k = this._sh(ang);
       this.pts.push({
-        ang, x: Math.cos(ang) * this.R, y: Math.sin(ang) * this.R, vx: 0, vy: 0,
+        ang, x: Math.cos(ang) * this.R * k, y: Math.sin(ang) * this.R * 0.945 * k, vx: 0, vy: 0,
       });
     }
   }
@@ -293,8 +470,9 @@ export class Squishy {
     this.cancelAll();
     this.dents.clear();
     for (const p of this.pts) {
-      p.x = Math.cos(p.ang) * this.R;
-      p.y = Math.sin(p.ang) * this.R;
+      const k = this._sh(p.ang);
+      p.x = Math.cos(p.ang) * this.R * k;
+      p.y = Math.sin(p.ang) * this.R * 0.945 * k;
       p.vx = 0; p.vy = 0;
     }
   }
@@ -378,8 +556,9 @@ export class Squishy {
     this.clipped = false;
 
     for (const p of this.pts) {
-      let tx = Math.cos(p.ang) * R * breath * shrink;
-      let ty = Math.sin(p.ang) * R * 0.945 * breath * shrink;
+      const shp = this._sh(p.ang);
+      let tx = Math.cos(p.ang) * R * breath * shrink * shp;
+      let ty = Math.sin(p.ang) * R * 0.945 * breath * shrink * shp;
       const baseLen = Math.hypot(tx, ty) || 1;
       const nx = tx / baseLen, ny = ty / baseLen;
 
@@ -449,7 +628,7 @@ export class Squishy {
     }
     area = Math.abs(area) / 2;
     gx /= N; gy /= N;
-    const target = Math.PI * R * R;
+    const target = Math.PI * R * R * (this._shapeArea || 1);
     if (area > 1) {
       const s = clamp(Math.sqrt(target / area), 0.86, 1.14);
       const blend = 0.11;
@@ -471,8 +650,9 @@ export class Squishy {
   maxDisp() {
     let m = 0;
     for (const p of this.pts) {
-      const rx = Math.cos(p.ang) * this.R;
-      const ry = Math.sin(p.ang) * this.R * 0.945;
+      const k = this._sh(p.ang);
+      const rx = Math.cos(p.ang) * this.R * k;
+      const ry = Math.sin(p.ang) * this.R * 0.945 * k;
       m = Math.max(m, Math.hypot(p.x - rx, p.y - ry));
     }
     return m;
@@ -492,13 +672,13 @@ export class Squishy {
 
     const T = this.themeInfo;
     const V = ART.variant;
-    const P = ART_STYLE[V] || ART_STYLE.A;
+    const P = this._style();
     const pressed = this.pressedAmount();
     const pts = this.pts.map((p, i) => ({ x: cx + p.x * this.wobble[i], y: cy + p.y * this.wobble[i] }));
     const tilt = Math.sin(this.t * 0.9 + this.seed) * 0.012;
 
     /* 2) 접지 그림자 — 눌리면 조금 넓어지고 옅어진다 */
-    if (this.shadow) {
+    if (this.shadow && !this.noShadow) {
       const bb0 = this._bbox(pts);
       const wide = clamp(bb0.w / (2 * R), 1, 1.9);
       const sw = this.shadow.w * (1 + pressed * 0.05) * wide;
@@ -594,6 +774,11 @@ export class Squishy {
     if (T.deco === 'paw' && !this.texture) this._drawPawPrint(ctx, cx, cy, R);
     if (T.deco === 'choco' && !this.texture) this._drawChocoDust(ctx, cx, cy, R);
 
+    /* v1.7.1 — 새 디자인 11종의 실루엣 장식 (표면 무늬는 몸통 텍스처에 이미 구워짐) */
+    if (T.deco === 'dumpling' && !this.texture) this._drawDumplingPleats(ctx, cx, cy, R, pts, T);
+    if (T.deco === 'poop' && !this.texture) this._drawSoftServeTip(ctx, cx, cy, R, pts, T);
+    if (T.deco === 'aurora') this._drawAuroraTwinkle(ctx, cx, cy, R, V, pts);
+
     // 얼굴
     this._drawFace(ctx, cx, cy, R, T, pressed, P);
 
@@ -669,7 +854,7 @@ export class Squishy {
   _paintShadow(ctx, w, h, T, V) {
     const R = this.R;
     const cx = w / 2, cy = h / 2;
-    const P = ART_STYLE[V] || ART_STYLE.A;
+    const P = this._style();
     const dark = mix(T.deep, '#7d5a86', 0.45);
 
     // 넓게 퍼지는 부드러운 그림자
@@ -702,18 +887,21 @@ export class Squishy {
   _paintBody(ctx, S, T, V, ss) {
     const R = this.R;
     const c = S / 2;
-    const P = ART_STYLE[V] || ART_STYLE.A;
+    const P = this._style();
     const deepShade = T.shadow || mix(T.deep, '#c07a88', 0.18);
 
     ctx.save();
     // 실루엣 클립보다 살짝 크게 칠해 가장자리를 또렷하게 남긴다
+    // v1.7.1 — 각진·울뚝한 실루엣(큐브·돌)은 모서리까지 텍스처가 덮어야 한다
     ctx.beginPath();
-    ctx.arc(c, c, R * 1.06, 0, TAU);
+    ctx.arc(c, c, Math.min(S / 2, R * 1.06 * (this._shapeMax || 1)), 0, TAU);
     ctx.clip();
 
     /* ① 몸통 기본 그라데이션 */
     let stops;
-    if (V === 'C') {
+    if (T.stops) {
+      stops = T.stops;                       // v1.7.1 — 테마가 직접 정한 세로 그라데이션
+    } else if (V === 'C') {
       stops = [
         [0, saturate(mix(T.c1, T.c2, 0.45), 0.30)],
         [0.16, saturate(T.c2, 0.55)],
@@ -744,6 +932,9 @@ export class Squishy {
     for (const [p, col] of stops) g.addColorStop(p, col);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, S, S);
+
+    /* ①-c v1.7.1 — 테마 표면 무늬 (구멍·씨·캐러멜·소용돌이·자갈 …)를 몸통에 굽는다 */
+    if (T.surface && !this.texture) paintSurface(ctx, c, R, T);
 
     /* ①-b 사진 질감 (v1.3.8) — 원형·페더 마스크된 사진을 구 전체에 부드럽게 얹는다.
        아래 ②~⑪ 입체 광과 그늘은 사진 위에 그대로 쌓여 쫀득한 공 모양을 유지한다. */
@@ -945,7 +1136,7 @@ export class Squishy {
   _paintSpec(ctx, s, T, V) {
     const R = this.R;
     const c = s / 2;
-    const P = ART_STYLE[V] || ART_STYLE.A;
+    const P = this._style();
 
     ctx.save();
     ctx.translate(c, c);
@@ -1095,6 +1286,154 @@ export class Squishy {
     ctx.restore();
   }
 
+  /* ── v1.7.1 추가 디자인 장식 ──────────────────────── */
+
+  /* 만두 슬라임 — 꼭대기 매듭에서 부드럽게 말려 퍼진 주름 */
+  _drawDumplingPleats(ctx, cx, cy, R, pts, T) {
+    const top = pts.reduce((a, b) => (b.y < a.y ? b : a), pts[0]);
+    const ax = (top.x + cx) / 2;
+    const ay = top.y + R * 0.085;
+    const deep = T.deep;
+    ctx.save();
+    closedSpline(ctx, pts);
+    ctx.clip();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const n = 10;
+    for (let i = 0; i < n; i++) {
+      const th = -Math.PI + 0.36 + (i / (n - 1)) * (Math.PI - 0.72);
+      const ex = ax + Math.cos(th) * R * 0.90;
+      const ey = cy + Math.sin(th) * R * 0.84;
+      const mx = ax + Math.cos(th + 0.13) * R * 0.48;
+      const my = ay + Math.sin(th + 0.13) * R * 0.44;
+      // 골 — 넓고 옅은 그늘 + 가는 진한 선
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo(mx, my, ex, ey);
+      ctx.strokeStyle = rgba(deep, 0.17);
+      ctx.lineWidth = Math.max(2, R * 0.080);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo(mx, my, ex, ey);
+      ctx.strokeStyle = rgba(mix(deep, '#8f4258', 0.30), 0.30);
+      ctx.lineWidth = Math.max(1.2, R * 0.024);
+      ctx.stroke();
+      // 마루 — 골 사이의 볼록한 살 (반 간격 비켜서)
+      const th2 = th + 0.16;
+      const rx = ax + Math.cos(th2) * R * 0.64;
+      const ry = ay + Math.sin(th2) * R * 0.56;
+      const mx2 = ax + Math.cos(th2 + 0.13) * R * 0.34;
+      const my2 = ay + Math.sin(th2 + 0.13) * R * 0.30;
+      ctx.beginPath();
+      ctx.moveTo(ax + Math.cos(th2) * R * 0.10, ay + Math.sin(th2) * R * 0.09);
+      ctx.quadraticCurveTo(mx2, my2, rx, ry);
+      ctx.strokeStyle = 'rgba(255,255,255,0.50)';
+      ctx.lineWidth = Math.max(1.5, R * 0.050);
+      ctx.stroke();
+    }
+
+    // 테두리 쪽 잔주름 — 살짝 모인 자국
+    ctx.beginPath();
+    for (let i = 0; i <= 26; i++) {
+      const a = -Math.PI + 0.22 + (i / 26) * (Math.PI - 0.44);
+      const rr = R * (0.985 + Math.sin(i * 1.7) * 0.008);
+      const x = ax + Math.cos(a) * rr;
+      const y = cy + Math.sin(a) * rr * 0.945;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = rgba(deep, 0.16);
+    ctx.lineWidth = Math.max(1.2, R * 0.022);
+    ctx.stroke();
+
+    // 매듭 아래 그림자
+    ellipseGrad(ctx, ax, ay + R * 0.04, R * 0.30, R * 0.12, [
+      [0, rgba(deep, 0.26)],
+      [0.6, rgba(deep, 0.10)],
+      [1, rgba(deep, 0)],
+    ]);
+    // 가운데 모인 매듭
+    const kg = ctx.createRadialGradient(ax - R * 0.04, ay - R * 0.05, R * 0.01, ax, ay, R * 0.15);
+    kg.addColorStop(0, '#fffdfd');
+    kg.addColorStop(0.6, '#ffe7ed');
+    kg.addColorStop(1, mix(T.c3, '#ffffff', 0.40));
+    ctx.fillStyle = kg;
+    ctx.beginPath();
+    ctx.ellipse(ax, ay, R * 0.135, R * 0.098, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = rgba(deep, 0.18);
+    ctx.lineWidth = Math.max(1, R * 0.010);
+    ctx.stroke();
+    ellipseGrad(ctx, ax - R * 0.042, ay - R * 0.040, R * 0.065, R * 0.038, [
+      [0, 'rgba(255,255,255,0.95)'],
+      [0.6, 'rgba(255,255,255,0.34)'],
+      [1, 'rgba(255,255,255,0)'],
+    ]);
+    ctx.restore();
+  }
+
+  /* 똥 — 꼭대기의 소프트아이스크림 꼬리 */
+  _drawSoftServeTip(ctx, cx, cy, R, pts, T) {
+    const top = pts.reduce((a, b) => (b.y < a.y ? b : a), pts[0]);
+    const tx = (top.x + cx) / 2;
+    const ty = top.y;
+    ctx.save();
+    // 꼬리 몸통 — 밑은 넓고 끝은 뾰족하게 말린다
+    ctx.beginPath();
+    ctx.moveTo(tx - R * 0.24, ty + R * 0.10);
+    ctx.bezierCurveTo(tx - R * 0.22, ty - R * 0.12, tx - R * 0.04, ty - R * 0.29, tx + R * 0.12, ty - R * 0.26);
+    ctx.bezierCurveTo(tx + R * 0.24, ty - R * 0.23, tx + R * 0.21, ty - R * 0.12, tx + R * 0.12, ty - R * 0.08);
+    ctx.bezierCurveTo(tx + R * 0.06, ty - R * 0.06, tx + R * 0.02, ty - R * 0.03, tx + R * 0.06, ty + R * 0.10);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(tx - R * 0.16, ty - R * 0.28, tx + R * 0.12, ty + R * 0.08);
+    g.addColorStop(0, T.c2);
+    g.addColorStop(0.55, T.c3);
+    g.addColorStop(1, T.deep);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,236,214,0.30)';
+    ctx.lineWidth = Math.max(1, R * 0.011);
+    ctx.stroke();
+    // 꼬리 뿌리의 그늘
+    ellipseGrad(ctx, tx, ty + R * 0.05, R * 0.20, R * 0.07, [
+      [0, 'rgba(74,40,20,0.32)'],
+      [1, 'rgba(74,40,20,0)'],
+    ]);
+    // 끝의 밝은 점
+    ellipseGrad(ctx, tx + R * 0.09, ty - R * 0.20, R * 0.075, R * 0.045, [
+      [0, 'rgba(255,240,220,0.70)'],
+      [1, 'rgba(255,240,220,0)'],
+    ]);
+    ctx.restore();
+  }
+
+  /* 오로라 — 표면에서 천천히 반짝이는 별 */
+  _drawAuroraTwinkle(ctx, cx, cy, R, V, pts) {
+    const P = this._style();
+    const stars = [[-0.52, -0.30, 1.0], [0.46, -0.46, 0.75], [0.30, 0.52, 0.85], [-0.34, 0.46, 0.6]];
+    ctx.save();
+    closedSpline(ctx, pts);
+    ctx.clip();
+    ctx.lineCap = 'round';
+    stars.forEach(([ox, oy, k], i) => {
+      const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(this.t * 1.6 + i * 1.7 + this.seed));
+      const x = cx + ox * R, y = cy + oy * R;
+      const s = R * 0.055 * k * (0.85 + 0.15 * pulse);
+      ctx.strokeStyle = `rgba(255,255,255,${0.55 * pulse * P.gloss})`;
+      ctx.lineWidth = Math.max(1, R * 0.011);
+      ctx.beginPath();
+      ctx.moveTo(x - s, y); ctx.lineTo(x + s, y);
+      ctx.moveTo(x, y - s); ctx.lineTo(x, y + s);
+      ctx.stroke();
+      ellipseGrad(ctx, x, y, s * 0.55, s * 0.55, [
+        [0, `rgba(255,255,255,${0.5 * pulse})`],
+        [1, 'rgba(255,255,255,0)'],
+      ]);
+    });
+    ctx.restore();
+  }
+
   _drawEars(ctx, pts, T) {
     const idx = [Math.round(N * 0.14), Math.round(N * 0.86)];
     for (const i of idx) {
@@ -1125,7 +1464,7 @@ export class Squishy {
     const top = pts.reduce((a, b) => (b.y < a.y ? b : a), pts[0]);
     const bx = (top.x + cx) / 2, by = top.y + R * 0.02;
     const V = ART.variant;
-    const P = ART_STYLE[V] || ART_STYLE.A;
+    const P = this._style();
     ctx.save();
 
     // 몸통에 드리우는 그림자
@@ -1230,6 +1569,14 @@ export class Squishy {
 
     for (const s of [-1, 1]) {
       const x = cx + s * ex;
+      // v1.7.1 — 어두운 몸통(돌)에서 눈이 묻히지 않게 뒤에 밝은 테
+      if (T.eyeHalo) {
+        ellipseGrad(ctx, x, ey, R * 0.098, R * 0.112, [
+          [0, 'rgba(255,255,255,0.38)'],
+          [0.62, 'rgba(255,255,255,0.14)'],
+          [1, 'rgba(255,255,255,0)'],
+        ]);
+      }
       if (squint) {
         ctx.lineWidth = R * 0.045;
         ctx.beginPath();

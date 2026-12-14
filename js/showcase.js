@@ -12,6 +12,8 @@ export const NEW_DESIGNS = {
   wax: ['donut', 'tanghulu', 'egg'],
   keycap: ['fishbread', 'tomato', 'piano'],
   slime: ['watermelon', 'ocean'],
+  /* v1.7.1 — 말랑이 새 디자인 11종 */
+  squishy: ['mango', 'mandu', 'cheese', 'kiwi', 'pudding', 'morningbread', 'aurora', 'poop', 'milkbread', 'rock', 'potato'],
 };
 
 /* 토이 하나의 배지 — NEW가 있으면 NEW, 아니면 HOT, 둘 다 없으면 null */
