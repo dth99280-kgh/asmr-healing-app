@@ -7,7 +7,7 @@ import {
 import { KEYCAP_SPECIALS } from './keycapSpecials.js';
 import { emit } from './act.js';
 import {
-  spriteMode, sprite, spriteOK, drawSprite, SPRITE_KEYS, wholePart, SPRITE_IDS,
+  spriteMode, sprite, spriteOK, drawSprite, SPRITE_KEYS, wholePart, SPRITE_IDS, spriteBounds,
 } from './art.js';
 
 const TAU = Math.PI * 2;
@@ -785,12 +785,19 @@ export class Keycap {
     this._artMode = spriteMode();
     if (this.spriteLayout) {
       const old = this.keys;
-      const size = Math.min(w * 0.90, h * 0.90);
+      /* v1.6.3 — 원화는 그림마다 투명 여백이 달라, 정사각 90%에 넣으면 실제 그림(피아노 건반 등)이
+         무대보다 훨씬 작게 보이고 건반 눌림도 눈에 안 들어왔다. 그림의 실제 영역(알파 bbox)을 기준으로
+         무대 가로 94%·세로 90%를 채우도록 키우고, 그림 중심이 무대 중심에 오게 rect 를 옮긴다.
+         키(부품) 좌표는 원화 0~1 좌표라 같은 비례로 함께 커진다 — 건반 하나하나가 커지고 누르기 쉬워진다. */
+      const bb = spriteBounds('keycap', id) || { x: 0, y: 0, w: 1, h: 1, cx: 0.5, cy: 0.5 };
+      const bw = Math.max(0.05, bb.w), bh = Math.max(0.05, bb.h);
+      const size = Math.min((w * 0.94) / bw, (h * 0.90) / bh);
       const cx = w / 2, cy = h * 0.5;
-      const rect = { x: cx - size / 2, y: cy - size / 2, w: size, h: size };
+      const rect = { x: cx - bb.cx * size, y: cy - bb.cy * size, w: size, h: size };
       const map = SPRITE_KEYS[id] || wholePart();
       this.G = { plate: { ...rect }, parts: [], sprite: rect };
       this.spriteRect = rect;
+      this._spriteBB = bb;   // v1.6.3 — 그림자의 기준이 되는 그림 실제 영역
       this.plate = { ...rect };
       this.maxDepth = Math.max(6, size * 0.035);
       this.rad = 8;
@@ -1166,9 +1173,14 @@ export class Keycap {
     }
     const cx = R.x + R.w / 2;
     const bottom = R.y + R.h;
+    /* v1.6.3 — 원화의 투명 여백을 빼고 실제 그림 기준으로 그림자·눌림 중심을 잡는다 */
+    const B = this._spriteBB || { x: 0, y: 0, w: 1, h: 1 };
+    const cw = B.w * R.w, chh = B.h * R.h;
+    const ccx = R.x + (B.x + B.w / 2) * R.w;
+    const cbot = R.y + (B.y + B.h) * R.h;
     const whole = !!(this.keys.length === 1 && this.keys[0].part && this.keys[0].part.kind === 'whole');
     // 바닥 그림자 — 원화에 구워진 그림자 위에 아주 옅게만 더한다
-    softShadow(ctx, cx, bottom - R.h * 0.06, R.w * 0.40, R.h * 0.09, 0.12 + press * 0.06);
+    softShadow(ctx, ccx, cbot - chh * 0.06, cw * 0.40, chh * 0.09, 0.12 + press * 0.06);
 
     /* v1.6.2 — 원화 누름 반응을 확실하게.
        한 덩어리(만두·발바닥·얼음·토마토·수박·클로버·계란후라이)는 가로로 퍼지고 세로로 눌리며
@@ -1176,13 +1188,13 @@ export class Keycap {
     ctx.save();
     if (whole) {
       const sinkY = press * 9;
-      ctx.translate(cx, bottom + sinkY);
+      ctx.translate(ccx, cbot + sinkY);
       ctx.scale(1 + press * 0.060, 1 - press * 0.110);
-      ctx.translate(-cx, -bottom);
+      ctx.translate(-ccx, -cbot);
     } else {
-      ctx.translate(cx, bottom);
+      ctx.translate(ccx, cbot);
       ctx.scale(1 + press * 0.006, 1 - press * 0.012);
-      ctx.translate(-cx, -bottom);
+      ctx.translate(-ccx, -cbot);
     }
     drawSprite(ctx, img, R.x, R.y, R.w, R.h);
 
@@ -1246,8 +1258,8 @@ export class Keycap {
           kw = kk.part.nw * R.w;
           bx = R.x + (kk.part.nx + kk.part.nw * 0.5) * R.w;
           by = R.y + (kk.part.ny + kk.part.nh) * R.h;
-          r0 = kw * 0.34;
-          r1 = kw * 0.78;
+          r0 = kw * 0.42;
+          r1 = kw * 1.06;   // v1.6.3 — 손가락에 가리지 않게 건반 밖까지 퍼진다
           break;
         }
       }
@@ -1260,9 +1272,9 @@ export class Keycap {
       ctx.lineWidth = 2.4 * (1 - k) + 0.5;
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(bx, by, rr * 1.55, rr * 1.05, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255,255,255,${0.22 * (1 - k) * al})`;
-      ctx.lineWidth = 1.4 * (1 - k) + 0.35;
+      ctx.ellipse(bx, by, rr * 1.85, rr * 1.24, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255,255,255,${0.26 * (1 - k) * al})`;
+      ctx.lineWidth = 1.6 * (1 - k) + 0.4;
       ctx.stroke();
       ctx.restore();
     }

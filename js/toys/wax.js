@@ -639,13 +639,21 @@ export class Wax {
     // 재조형 중에는 파편을 새 볼 뒤에 깔아, 새 볼이 파편 사이로 올라오게
     if (hasDebris && this.phase !== 'shatter') this._drawDebris(ctx, T, R);
 
-    if (this.phase === 'shell' || this.phase === 'reform') {
-      softShadow(ctx, 0, R * 0.98, R * 0.86, R * 0.24, 0.26);
-      this._drawShell(ctx, T, R);
+    /* v1.6.3 — 내용물(둥근 크림)을 껍질 위에 덮지 않는다.
+       · shell  : 내용물을 아예 그리지 않는다. 균열 틈으로 비치는 크림(_drawCracks)만 남는다.
+                  (예전엔 damage>0.75에서 네모난 버터·도넛 위에 큰 둥근 크림 원이 올라탔다)
+       · reform : 내용물을 껍질 '뒤'에 깔고, 껍질 실루엣 안쪽으로만 클립한다.
+                  코팅이 가장자리부터 덮으므로 가운데 남은 구멍으로만 크림이 보인다.
+       · shatter: 껍질이 이미 날아가 내용물만 남는 단계 — 실루엣 안쪽으로만 클립해
+                  버터·도넛 같은 비원형 원화에서도 속이 그 모양대로 드러난다. */
+    const shellUp = this.phase === 'shell' || this.phase === 'reform';
+    if (this.phase === 'reform' || this.phase === 'shatter') {
+      this._drawInside(ctx, T, R, { clipToShell: true });
     }
 
-    if (this.phase === 'shatter' || this.phase === 'reform' || (this.phase === 'shell' && this.damage > 0.75)) {
-      this._drawInside(ctx, T, R);
+    if (shellUp) {
+      softShadow(ctx, 0, R * 0.98, R * 0.86, R * 0.24, 0.26);
+      this._drawShell(ctx, T, R);
     }
 
     if (hasDebris && this.phase === 'shatter') this._drawDebris(ctx, T, R);
@@ -806,6 +814,8 @@ export class Wax {
         // 덮여 오는 코팅의 앞선 — 가장자리에 밝은 테
         if (inner > 1 && inner < C * 0.98) {
           ctx.save();
+          /* v1.6.3 — 코팅 앞선이 껍질 밖(배경)에 둥근 흰 원으로 떠 보이지 않게 실루엣 안으로 가린다 */
+          this._shellSilhouette(ctx, T, R);
           ctx.strokeStyle = 'rgba(255,255,255,0.55)';
           ctx.lineWidth = 2.2;
           ctx.beginPath();
@@ -1725,16 +1735,58 @@ export class Wax {
     }
   }
 
-  _drawInside(ctx, T, R) {
+  /* v1.6.3 — 껍질 실루엣 경로 (내용물 클립용). _drawShell 의 clipFn 과 같은 규칙을 쓰되,
+     실루엣이 있으면 실루엣을, 원화만 있으면 원화 영역을 쓴다. */
+  _shellSilhouette(ctx, T, R) {
+    const sf = WAX_SHAPES[T.deco];
+    const er = this._spriteEdge || 0;
+    if (sf) {
+      sf.path(ctx, 0, 0, R * 0.98);
+      ctx.clip();
+    } else if (this._spriteShell) {
+      const m = this._spriteMid || { x: 0, y: 0 };
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, er || R * 0.90, 0, TAU);
+      ctx.clip();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, R * 0.98, 0, TAU);
+      ctx.clip();
+    }
+    /* v1.6.3 — 원화는 그림마다 투명 여백이 달라, 실루엣만으로는 크림이 그림 밖으로 조금 나온다.
+       그림의 실제 영역(알파 bbox)과 한번 더 교집합한다. */
+    if (this._spriteShell && this.shellLayer && this.shellLayer.w) {
+      const bb = spriteBounds('wax', this._spriteId);
+      if (bb) {
+        const S = this.shellLayer.w;
+        ctx.beginPath();
+        ctx.rect((bb.x - 0.5) * S, (bb.y - 0.5) * S, bb.w * S, bb.h * S);
+        ctx.clip();
+      }
+    }
+  }
+
+  _drawInside(ctx, T, R, opts = {}) {
+    const clipShell = !!opts.clipToShell;
     const F = T.fill || {
       id: 'cream', name: '크림', c1: '#fffdf6', c2: '#ffe9cf', c3: '#f8c9a4', speck: '#ffc08a',
     };
-    const grow = this.phase === 'reform' ? clamp(0.55 + this.coat * 0.45, 0.55, 1) : 1;
+    /* v1.6.3 — 껍질 실루엣 안으로 클립하는 경우에는 껍질과 같은 배율로 커지므로
+       반지름을 따로 줄이지 않는다(이중 축소 방지). */
+    const grow = (this.phase === 'reform' && !clipShell) ? clamp(0.55 + this.coat * 0.45, 0.55, 1) : 1;
     const glow = this.phase === 'shatter' ? clamp(this.coreGlow * 1.3, 0.2, 1) : (this.phase === 'reform' ? 0.55 : 0.30);
     const rr = R * 0.80 * grow;
     const pulse = 0.98 + 0.02 * Math.sin(this.t * 2.6 + this.coreSeed);
 
     ctx.save();
+    if (clipShell) {
+      /* v1.6.3 — 네모난 버터·도넛 같은 비원형 원화 위에 둥근 크림이 삐져나오지 않게,
+         내용물을 껍질 실루엣 안쪽으로만 그린다. 재조형 중에는 껍질과 같은 배율로 커진다. */
+      const sc = this.phase === 'reform' ? 0.55 + 0.45 * easeOutBack(this.appear) : 1;
+      if (Math.abs(sc - 1) > 0.001) ctx.scale(sc, sc);
+      this._ensureArt();
+      this._shellSilhouette(ctx, T, R);
+    }
     // 내용물 뒤의 은은한 빛 — 껍질 틈으로 새어 나오는 빛
     ctx.shadowColor = rgba(T.spark, 0.85);
     ctx.shadowBlur = 32 * glow;
@@ -2099,6 +2151,11 @@ export class Wax {
       tapRings: this.tapRings.length,
       spriteShards: !!(this.shards.length && this._spriteShell && this.shellLayer),
       crackDepth: +(clamp((this.damage - 0.45) / 0.55, 0, 1)).toFixed(2),
+      /* v1.6.3 — 내용물(크림) 레이어: shell 단계에서는 아예 그리지 않는다 */
+      insideLayer: this.phase === 'shell' ? 'hidden' : (this.phase === 'reform' ? 'behind-shell' : 'revealed'),
+      insideClip: this.phase === 'shatter' || this.phase === 'reform',
+      /* v1.6.3 — 픽셀 검증용 무대 좌표 */
+      cx: Math.round(this.cx), cy: Math.round(this.cy), R: Math.round(this.R),
     };
   }
 }
