@@ -418,7 +418,7 @@ export class HealingLoop {
     this.rings.push({ x, y, r: 2, life: 0, max: 1.5, power: clamp(power, 0.25, 1.6) });
     while (this.rings.length > 12) this.rings.shift();
     if (!quiet) {
-      this.flare = Math.min(1, this.flare + 0.5);
+      this.flare = Math.min(1, this.flare + 0.32);
       if (this.kind === 'fire') this._burst(x, y, 12);
     }
   }
@@ -798,10 +798,10 @@ export class HealingLoop {
       ctx.fill();
     }
     const fx = w * 0.5;
-    const flare = 1 + this.flare * 0.18;
+    const flare = 1 + this.flare * 0.10;
     const pulse = 1 + Math.sin(this.t * 3.1) * 0.05 + Math.sin(this.t * 7.7) * 0.03;
     // 불빛 — 화면 전체에 따뜻한 기운
-    glow(ctx, fx, gy - h * 0.13, Math.min(w, h) * 0.78 * flare, '#ff9a54', 0.22 * pulse, 0);
+    glow(ctx, fx, gy - h * 0.13, Math.min(w, h) * 0.78 * flare, '#ff9a54', (0.20 + this.flare * 0.04) * pulse, 0);
     // 불꽃 세 겹 — 뒤(주황) → 앞(노랑). 'lighter' 로 겹치되 alpha 를 낮게 유지한다
     const tiers = [
       { n: 5, hh: 0.34, ww: 0.26, c: ['rgba(255,132,66,.55)', 'rgba(255,108,48,.40)', 'rgba(255,90,40,0)'], a: 0.55 },
