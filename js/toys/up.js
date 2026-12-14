@@ -118,8 +118,12 @@ export class MalangUp {
       const prevX = prev ? prev.x : w * 0.5;
       const pw = Math.max(110, Math.min(w * (0.42 + rnd() * 0.16), w - 44));
       const span = Math.max(0, w - pw - 22);
-      let x = clamp(prevX + (rnd() * 2 - 1) * span * 0.7, pw / 2 + 11, w - pw / 2 - 11);
-      if (Math.abs(x - prevX) < pw * 0.10) x = clamp(prevX + (rnd() > 0.5 ? 1 : -1) * pw * 0.42, pw / 2 + 11, w - pw / 2 - 11);
+      // 첫 블록은 거의 같은 자리 — 시작하자마자 착지할 수 있게
+      const warm = this.plats.length <= 2;
+      let x = warm
+        ? clamp(prevX + (rnd() * 2 - 1) * pw * 0.18, pw / 2 + 11, w - pw / 2 - 11)
+        : clamp(prevX + (rnd() * 2 - 1) * span * 0.7, pw / 2 + 11, w - pw / 2 - 11);
+      if (!warm && Math.abs(x - prevX) < pw * 0.10) x = clamp(prevX + (rnd() > 0.5 ? 1 : -1) * pw * 0.42, pw / 2 + 11, w - pw / 2 - 11);
       top -= stepY * (0.85 + rnd() * 0.3);
       this.plats.push({ x, y: top, w: pw, h: bh, hit: false, tone: rnd() });
     }
