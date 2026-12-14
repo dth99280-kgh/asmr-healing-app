@@ -26,6 +26,36 @@ export const WAX_FILE = {
   mint: 'mintchoco', berry: 'blueberry',
 };
 
+/* v1.6.4 — 왁뿌볼 원화 중앙 정렬 보정
+   원화 안에는 오브젝트와 함께 흰 접시·그림자가 베이크되어 있고, 그 접시가 디자인마다
+   다른 방향으로 치우쳐 있어 '색이 있는 알맹이'가 무대 중심에서 최대 6% 밀려 보였다.
+   work/wax_center_calc.py 로 21장 각각의 알맹이(채도·알파 가중) 무게중심을 재서,
+   0.5에서 벗어난 만큼을 상쇄하는 이동량을 무대 크기(=S) 대비 비율로 적었다.
+   값: [dx, dy] (클램프 ±0.08), 0.001 = 무대 폭의 0.1% */
+export const WAX_CENTER_FIX = {
+  aurora: [0.0407, 0.0310],
+  blueberry: [0.0095, 0.0119],
+  butter: [-0.0093, -0.0427],
+  catpaw: [-0.0312, -0.0060],
+  cherry: [0.0020, 0.0366],
+  choco: [0.0449, 0.0462],
+  chocopie: [0.0395, 0.0431],
+  donut: [0.0285, 0.0168],
+  dubai: [-0.0633, 0.0147],
+  egg: [0.0120, -0.0099],
+  grapefruit: [0.0176, 0.0417],
+  greenapple: [0.0238, -0.0156],
+  mango: [0.0467, -0.0026],
+  milktea: [-0.0065, -0.0619],
+  mintchoco: [-0.0214, 0.0128],
+  rainbow: [0.0119, -0.0310],
+  starlight: [0.0014, -0.0181],
+  strawberrycake: [0.0317, -0.0380],
+  tanghulu: [0.0287, 0.0476],
+  watermelon: [0.0084, 0.0140],
+  yuzu: [-0.0014, -0.0010],
+};
+
 const cache = new Map();
 
 let mode = 'sprite';
@@ -44,6 +74,11 @@ export function artPath(next) {
 export function spriteMode() { return mode === 'sprite'; }
 
 export function spriteUrl(kind, id) { return `${BASE}${kind}/${id}.webp`; }
+
+/** 왁뿌볼 원화의 중앙 정렬 이동량 [dx, dy] (무대 크기 대비) — 없으면 [0, 0] */
+export function waxCenterFix(id) {
+  return WAX_CENTER_FIX[id] || [0, 0];
+}
 
 /** 원화 이미지 — 없거나 실패하면 null */
 export function sprite(kind, id) {

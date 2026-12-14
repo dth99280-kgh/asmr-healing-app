@@ -7,7 +7,7 @@ import {
 import { emit } from './act.js';
 import { WAX_SHAPES } from './waxShapes.js';
 import {
-  spriteMode, sprite, spriteOK, drawSprite, spriteBounds, SPRITE_IDS, WAX_FILE,
+  spriteMode, sprite, spriteOK, drawSprite, spriteBounds, SPRITE_IDS, WAX_FILE, waxCenterFix,
 } from './art.js';
 
 export const WAX_THEMES = [
@@ -433,6 +433,19 @@ export class Wax {
     return this.phase;
   }
 
+  /* v1.6.4 — 원화 알맹이를 무대 정중앙에 놓기 위한 이동량(무대 픽셀).
+     원화 안 흰 접시가 디자인마다 치우쳐 있어, 색 있는 코어의 무게중심을 0.5로 되돌린다. */
+  _spriteOffset() {
+    if (!this._spriteShell || !this._spriteId) return { x: 0, y: 0 };
+    return this._spriteOffsetFor(this._spriteId, this.R * 2.12);   // _ensureArt 셸 크기와 같은 비율
+  }
+
+  /* 원화 id·레이어 크기로 바로 계산하는 이동량 (paint 단계에서 this._spriteShell 이 아직 없을 때) */
+  _spriteOffsetFor(sid, S) {
+    const [dx, dy] = waxCenterFix(sid);
+    return { x: dx * S, y: dy * S };
+  }
+
   shatter() {
     if (this.phase !== 'shell') return;
     this.phase = 'shatter';
@@ -441,6 +454,7 @@ export class Wax {
     this._shatterAt = this.t;
     const R = this.R;
     const T = this.themeInfo;
+    const off = this._spriteOffset();   // v1.6.4 — 균열·파편도 알맹이 중심을 따른다
     const n = 20;
     const angles = [];
     for (let i = 0; i < n; i++) angles.push(Math.random() * TAU);
@@ -462,8 +476,8 @@ export class Wax {
       const rel = poly.map((p) => ({ x: p.x - cx, y: p.y - cy }));
       const sp = rand(120, 340) * (R / 150);
       return {
-        x: cx, y: cy,
-        ox: cx, oy: cy,          // v1.6.2 — 원화 조각을 잘라 오기 위한 원위치
+        x: cx + off.x, y: cy + off.y,
+        ox: cx + off.x, oy: cy + off.y,   // v1.6.2 — 원화 조각을 잘라 오기 위한 원위치
         vx: Math.cos(mid) * sp + rand(-50, 50),
         vy: Math.sin(mid) * sp - rand(60, 210),
         rot: 0, vr: rand(-9, 9), age: 0,
@@ -800,14 +814,15 @@ export class Wax {
         cctx.drawImage(this.shellLayer.canvas, 0, 0, S, S);
         const C = S / 2;
         const inner = C * clamp(1 - this.coat, 0, 1);
+        const hx = C + this._spriteOffset().x, hy = C + this._spriteOffset().y;
         cctx.globalCompositeOperation = 'destination-out';
-        const hole = cctx.createRadialGradient(C, C, 0, C, C, Math.max(0.5, inner));
+        const hole = cctx.createRadialGradient(hx, hy, 0, hx, hy, Math.max(0.5, inner));
         hole.addColorStop(0, 'rgba(0,0,0,1)');
         hole.addColorStop(0.82, 'rgba(0,0,0,1)');
         hole.addColorStop(1, 'rgba(0,0,0,0)');
         cctx.fillStyle = hole;
         cctx.beginPath();
-        cctx.arc(C, C, Math.max(0.5, inner), 0, TAU);
+        cctx.arc(hx, hy, Math.max(0.5, inner), 0, TAU);
         cctx.fill();
         cctx.globalCompositeOperation = 'source-over';
         ctx.drawImage(this.coatLayer.canvas, -S / 2, -S / 2, S, S);
@@ -819,7 +834,7 @@ export class Wax {
           ctx.strokeStyle = 'rgba(255,255,255,0.55)';
           ctx.lineWidth = 2.2;
           ctx.beginPath();
-          ctx.arc(0, 0, inner, 0, TAU);
+          ctx.arc(this._spriteOffset().x, this._spriteOffset().y, inner, 0, TAU);
           ctx.stroke();
           ctx.restore();
         }
@@ -950,11 +965,21 @@ export class Wax {
     this._spriteShell = !!spr;
     this._spriteId = spr ? sid : null;
     if (spr) {
-      drawSprite(ctx, spr, c - S * 0.5, c - S * 0.5, S, S);
+      const off = this._spriteOffsetFor(sid, S);
+      drawSprite(ctx, spr, c - S * 0.5 + off.x, c - S * 0.5 + off.y, S, S);
       // 그림의 실제 영역 — 균열·파편이 그림 밖으로 나가지 않게 하는 반지름
       const bb = spriteBounds('wax', sid);
-      this._spriteEdge = bb ? (Math.min(bb.w, bb.h) * S * 0.5 * 0.96) : R * 0.88;
-      this._spriteMid = bb ? { x: (bb.cx - 0.5) * S, y: (bb.cy - 0.5) * S } : { x: 0, y: 0 };
+      if (bb) {
+        const x0 = (bb.x - 0.5) * S + off.x, x1 = (bb.x + bb.w - 0.5) * S + off.x;
+        const y0 = (bb.y - 0.5) * S + off.y, y1 = (bb.y + bb.h - 0.5) * S + off.y;
+        this._spriteMid = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+        this._spriteEdge = Math.max(R * 0.62,
+          Math.min(this._spriteMid.x - x0, x1 - this._spriteMid.x,
+            this._spriteMid.y - y0, y1 - this._spriteMid.y) * 0.96);
+      } else {
+        this._spriteMid = { x: off.x, y: off.y };
+        this._spriteEdge = R * 0.88;
+      }
       return;
     }
 
@@ -1759,8 +1784,9 @@ export class Wax {
       const bb = spriteBounds('wax', this._spriteId);
       if (bb) {
         const S = this.shellLayer.w;
+        const off = this._spriteOffsetFor(this._spriteId, S);
         ctx.beginPath();
-        ctx.rect((bb.x - 0.5) * S, (bb.y - 0.5) * S, bb.w * S, bb.h * S);
+        ctx.rect((bb.x - 0.5) * S + off.x, (bb.y - 0.5) * S + off.y, bb.w * S, bb.h * S);
         ctx.clip();
       }
     }

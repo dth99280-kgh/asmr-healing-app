@@ -1296,12 +1296,14 @@ export class Slime {
       const img = sprite('slime', sidT);
       if (img && spriteOK('slime', sidT)) {
         ctx.save();
-        // 원화 가장자리가 젤 테두리 위로 드러나지 않게 조금 작게, 살짝 투명하게
-        ctx.globalAlpha = 0.74;
-        drawSprite(ctx, img, c - R * 0.975, c - R * 0.975, R * 1.95, R * 1.95);
-        ctx.globalAlpha = 0.16;
+        /* v1.6.4 — 질감 원화를 슬라임 케이크처럼 몸통 가득 채운다.
+           (원화 가장자리의 흰 테가 드러나지 않게 원화 자체는 살짝 투명하게) */
+        const SP = R * 2.10;
+        ctx.globalAlpha = 0.88;
+        drawSprite(ctx, img, c - SP / 2, c - SP / 2, SP, SP);
+        ctx.globalAlpha = 0.14;
         ctx.globalCompositeOperation = 'screen';
-        drawSprite(ctx, img, c - R * 0.975, c - R * 0.975, R * 1.95, R * 1.95);
+        drawSprite(ctx, img, c - SP / 2, c - SP / 2, SP, SP);
         ctx.restore();
       }
     }
