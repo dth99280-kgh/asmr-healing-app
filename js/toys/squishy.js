@@ -40,6 +40,8 @@ export const SQUISHY_THEMES = [
     id: 'gamja', name: '감자빵', swatch: 'linear-gradient(150deg,#fffbdc,#e8cf72)',
     c1: '#fffef0', c2: '#fbf0b4', c3: '#f0dc85', deep: '#d9bf5e', shadow: '#bfa348',
     cheek: '#ffae83', eye: '#6b4a34', surface: 'gamjabang', shape: 'gamja',
+    /* v1.8.2 — 감자 실루엣이 스무딩에 묻히지 않게 (기본 0.055의 40%) */
+    shapeSmooth: 0.022,
     gloss: 0.78, spec: 0.82, grainMul: 1.05, sssMul: 0.85, bg: 'autumn',
     stops: [[0, '#fff6cf'], [0.20, '#fbeeb0'], [0.52, '#f4e08a'], [0.80, '#e8cf72'], [1, '#d4b95c']],
   },
@@ -193,9 +195,18 @@ const SHAPES = {
   },
   rock: (a) => 1 + 0.030 * Math.sin(3 * a + 1.1) + 0.026 * Math.sin(5 * a + 2.3) + 0.016 * Math.sin(7 * a + 0.6),
   potato: (a) => 1 + 0.105 * Math.cos(2 * a) + 0.030 * Math.cos(a) - 0.02 * Math.sin(a),
-  /* v1.7.2 — 기존 4종 보정 */
-  gamja: (a) => (1 + 0.090 * Math.cos(2 * a + 0.55) + 0.032 * Math.cos(3 * a + 1.9)
-    + 0.018 * Math.sin(5 * a + 0.6)) * (1 - 0.15 * Math.abs(Math.sin(a))),
+  /* v1.8.2 — 감자빵: 레퍼런스처럼 아래·왼쪽이 두툼하고 위·오른쪽으로 살짝 가늘어지는
+     불규칙한 덩이. 둥근 공이 아니라 기울어진 달걀형 + 껍질 울퉁불퉁 + 한 자국.
+     (이 실루엣은 이웃 스무딩을 약하게 두어야 유지된다 — 테마의 shapeSmooth 0.022) */
+  gamja: (a) => {
+    const th = 2.30, A = 1.07, B = 0.85, n = 2.5;
+    const ca = Math.cos(a - th), sa = Math.sin(a - th);
+    let r = 1 / Math.pow(Math.pow(Math.abs(ca / A), n) + Math.pow(Math.abs(sa / B), n), 1 / n);
+    r += 0.030 * Math.cos(2 * a + 1.1) + 0.025 * Math.cos(3 * a - 0.4) + 0.018 * Math.cos(5 * a + 1.7);
+    r *= 1 - 0.050 * Math.abs(Math.sin(a));                    // 위아래 살짝 눌린 감자
+    r *= 1 - 0.035 * Math.exp(-Math.pow((a - 0.5) / 0.45, 2));  // 오른쪽 한 자국
+    return r;
+  },
   soap: (a) => barProfile(a, 3.0, 1.34, 0.64),
   butterstick: (a) => barProfile(a, 4.4, 1.30, 0.80),
 };
@@ -270,6 +281,7 @@ export class Squishy {
     this.onAction = onAction;
     this.idle = idle;
     this.theme = theme % SQUISHY_THEMES.length;
+    this._shapeSmooth = 0.055;   // v1.8.2 — 실루엣 없는 테마의 이웃 스무딩(기본값)
     this._syncShape();
     this.pts = [];
     this.dents = new Map();
@@ -318,6 +330,8 @@ export class Squishy {
     if (key === (this._shapeKey || '')) return;
     this._shapeKey = key;
     this._shapeFn = SHAPES[key] || null;
+    /* v1.8.2 — 실루엣이 있는 디자인은 이웃 스무딩을 약하게 (테마가 정한 값, 없으면 예전 값) */
+    this._shapeSmooth = this._shapeFn ? (this.themeInfo.shapeSmooth || 0.055) : 0.055;
     const m = shapeMetrics(this._shapeFn);
     this._shapeMax = m.max;
     this._shapeArea = m.area;
@@ -586,6 +600,7 @@ export class Squishy {
 
     for (const p of this.pts) {
       const shp = this._sh(p.ang);
+
       let tx = Math.cos(p.ang) * R * breath * shrink * shp;
       let ty = Math.sin(p.ang) * R * 0.945 * breath * shrink * shp;
       const baseLen = Math.hypot(tx, ty) || 1;
@@ -671,8 +686,8 @@ export class Squishy {
     for (let k = 0; k < N; k++) {
       const p = this.pts[k];
       const a = this.pts[(k - 1 + N) % N], b = this.pts[(k + 1) % N];
-      p.x += ((a.x + b.x) / 2 - p.x) * 0.055;
-      p.y += ((a.y + b.y) / 2 - p.y) * 0.055;
+      p.x += ((a.x + b.x) / 2 - p.x) * this._shapeSmooth;
+      p.y += ((a.y + b.y) / 2 - p.y) * this._shapeSmooth;
     }
   }
 

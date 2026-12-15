@@ -1582,20 +1582,23 @@ export class Slime {
 
     if (kind === 'rainbow') {
       /* 무지개 — 몸통을 가로지르는 파스텔 색 띠 */
-      const cols = ['#ffc9dc', '#ffe6ac', '#d8f3b8', '#c2e6ff', '#ddcdfb'];
+      /* v1.8.2 — 레퍼런스처럼 45° 대각선 파스텔 띠(분홍·살구·레몬·민트·하늘·라벤더)를
+         접시 전체에 고르게. 띠 사이는 살짝 겹쳐 크림색 경계가 생긴다. */
+      const cols = ['#ffc2d8', '#ffdcc4', '#ffeeb0', '#cdf0c6', '#bfe2ff', '#d9ccfb'];
       ctx.save();
       ctx.globalCompositeOperation = 'multiply';
       ctx.translate(c, c);
-      ctx.rotate(-0.5);
+      ctx.rotate(-0.72);
+      const bw = R * 0.36;
       for (let i = 0; i < cols.length; i++) {
-        ctx.globalAlpha = 0.30;
+        ctx.globalAlpha = 0.42;
         ctx.fillStyle = cols[i];
-        const y = -R * 0.95 + i * R * 0.42;
+        const y = -R * 1.55 + i * bw;
         ctx.beginPath();
-        ctx.moveTo(-R * 1.2, y);
-        ctx.quadraticCurveTo(0, y + R * 0.12, R * 1.2, y);
-        ctx.lineTo(R * 1.2, y + R * 0.44);
-        ctx.quadraticCurveTo(0, y + R * 0.56, -R * 1.2, y + R * 0.44);
+        ctx.moveTo(-R * 1.6, y);
+        ctx.quadraticCurveTo(0, y + R * 0.06, R * 1.6, y);
+        ctx.lineTo(R * 1.6, y + bw * 1.02);
+        ctx.quadraticCurveTo(0, y + bw * 1.08, -R * 1.6, y + bw * 1.02);
         ctx.closePath();
         ctx.fill();
       }

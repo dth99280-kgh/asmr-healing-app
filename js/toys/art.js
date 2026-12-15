@@ -38,7 +38,7 @@ export const WAX_FILE = {
 export const WAX_CENTER_FIX = {
   aurora: [0.0407, 0.0310],
   blueberry: [0.0095, 0.0119],
-  butter: [-0.0093, -0.0427],
+  butter: [0.0182, -0.0419],
   catpaw: [-0.0312, -0.0060],
   cherry: [0.0020, 0.0366],
   choco: [0.0449, 0.0462],
@@ -73,7 +73,7 @@ export const SLIME_RIM = {
   peach: '#f7a78f',
   pearl: '#ded6cd',
   pearlcrunch: '#ecd5e8',
-  rainbow: '#e8cacc',
+  rainbow: '#d5c8c3',
   soda: '#a3dfea',
   sorbet: '#eaa58c',
   watermelon: '#e17a78',

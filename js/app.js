@@ -2760,7 +2760,9 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (el.dataset.goto) { go(el.dataset.goto, { from: current === 'favorites' ? null : current }); return; }
-  if (el.dataset.theme) { setTheme(el.dataset.theme); return; }
+  /* v1.8.2 — 디자인을 고르면 시트를 바로 닫아, 바뀐 모습을 X 누르지 않고 그 자리에서 본다.
+     키캡의 축(data-switch)·배열(data-layout)은 연속 조작이라 시트를 열어 둔다(아래 분기). */
+  if (el.dataset.theme) { setTheme(el.dataset.theme); if (sheetOpen) closeDesignSheet(); return; }
   if (el.dataset.switch) { setSwitch(el.dataset.switch); return; }
   if (el.dataset.layout) { setLayout(el.dataset.layout); return; }
   if (el.dataset.toggle) { toggleSetting(el.dataset.toggle); return; }
@@ -2974,7 +2976,7 @@ function boot() {
   });
   window.__ASMR = {
     ready: true,
-    version: '1.8.1',
+    version: '1.8.2',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
