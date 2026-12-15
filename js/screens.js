@@ -101,14 +101,14 @@ export function renderHome(root) {
     <div class="section game-section">
       <!-- v1.5.0 3단계 — 도파민존(놀이 모음) 허브 입구 -->
       <button class="dopa-card" data-dopa-open="1" type="button"
-        aria-label="도파민존 열기 — 손으로 만지는 놀이 18가지와 새 장난감 8가지">
+        aria-label="도파민존 열기 — 손으로 만지는 놀이 18가지와 새 장난감 15가지">
         <span class="dopa-stack" aria-hidden="true">
           <i class="ds1"></i><i class="ds2"></i><i class="ds3"></i>
         </span>
         <span class="dopa-copy">
           <span class="dopa-chip">NEW</span>
           <span class="dopa-name">도파민존</span>
-          <span class="dopa-desc">놀이 18 · 새 장난감 8가지</span>
+          <span class="dopa-desc">놀이 18 · 새 장난감 15가지</span>
         </span>
         <span class="gc-go">${PLAY}</span>
       </button>
@@ -187,12 +187,12 @@ export function renderSelect(root) {
       <span class="cb-go" aria-hidden="true">${ARROW}</span>
     </button>
     <button class="dopa-banner" data-dopa-open="1" type="button"
-      aria-label="도파민존 — 손으로 만지는 놀이 18가지와 새 장난감 8가지">
+      aria-label="도파민존 — 손으로 만지는 놀이 18가지와 새 장난감 15가지">
       <span class="db-badge" aria-hidden="true">NEW</span>
       <span class="db-icons" aria-hidden="true"><i class="db1"></i><i class="db2"></i><i class="db3"></i></span>
       <span class="db-text">
         <b>도파민존</b>
-        <small>놀이 18종 · 새 장난감 8종</small>
+        <small>놀이 18종 · 새 장난감 15종</small>
       </span>
       <span class="cb-go" aria-hidden="true">${ARROW}</span>
     </button>
@@ -461,7 +461,7 @@ export function renderSettings(root) {
     </div>
 
     <div class="about">
-      <b>몽글꾹 v1.8.0</b> · 9종 + 도파민존 18종 + 새 장난감 8종 + 나만의 커스텀 · 무료 · 로그인 없이<br>
+      <b>몽글꾹 v1.8.1</b> · 9종 + 도파민존 18종 + 새 장난감 15종 + 나만의 커스텀 · 무료 · 로그인 없이<br>
       기록과 고른 사진은 이 기기에만 저장되고, 오프라인에서도 동작해요.<br>
       <span style="opacity:.9">소리를 들으며 천천히 숨을 골라보세요.</span>
     </div>

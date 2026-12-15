@@ -2112,6 +2112,116 @@ export class AudioEngine {
     o.start(t); o.stop(t + dur + 0.02);
   }
 
+  /* ── v1.8.1 새 장난감 — 물방울·고양이 ──────────────── */
+  /** 물방울이 톡 떨어지는 소리 — 높이가 pitch 배율 */
+  waterDrop(pitch = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.6, Math.min(2.4, Number(pitch) || 1));
+    const f0 = 620 * P;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0 * 1.9, t);
+    o.frequency.exponentialRampToValueAtTime(f0, t + 0.045);
+    o.frequency.exponentialRampToValueAtTime(f0 * 1.35, t + 0.10);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    o.connect(g); g.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + 0.18);
+    // 물이 튀는 물방울 — 물기 어린 두 번째 방울
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(f0 * 2.4, t + 0.055);
+    o2.frequency.exponentialRampToValueAtTime(f0 * 1.9, t + 0.13);
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.0001, t + 0.055);
+    g2.gain.exponentialRampToValueAtTime(0.06, t + 0.062);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+    o2.connect(g2); g2.connect(this.bus); g2.connect(this.revSend);
+    o2.start(t + 0.05); o2.stop(t + 0.16);
+    // 아주 짧은 물기 클릭
+    const n = this._noiseSrc(t, 0.04);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 2400 * P; bp.Q.value = 2.2;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.05, t + 0.003);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+    n.connect(bp); bp.connect(ng); ng.connect(this.bus);
+  }
+
+  /** 고양이 야옹 — pitch 배율로 울음 높이가 달라진다 */
+  catMeow(pitch = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.6, Math.min(2.0, Number(pitch) || 1));
+    const f0 = 330 * P;
+    const dur = 0.44;
+    // 성대 — 톱니에 가까운 소리를 밴드패스로 골라 고양이 소리로
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0 * 0.86, t);
+    o.frequency.exponentialRampToValueAtTime(f0 * 1.18, t + 0.10);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.94, t + dur * 0.7);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.72, t + dur);
+    // 떨림
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine'; lfo.frequency.value = 7.5;
+    const lg = ctx.createGain(); lg.gain.value = f0 * 0.03;
+    lfo.connect(lg); lg.connect(o.frequency);
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass'; f1.frequency.value = f0 * 2.6; f1.Q.value = 4.5;
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass'; f2.frequency.value = f0 * 5.2; f2.Q.value = 5.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.14, t + 0.035);
+    g.gain.setValueAtTime(0.14, t + dur * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const mix1 = ctx.createGain(); mix1.gain.value = 0.7;
+    const mix2 = ctx.createGain(); mix2.gain.value = 0.35;
+    o.connect(f1); f1.connect(mix1); mix1.connect(g);
+    o.connect(f2); f2.connect(mix2); mix2.connect(g);
+    g.connect(this.bus); g.connect(this.revSend);
+    o.start(t); o.stop(t + dur + 0.02);
+    lfo.start(t); lfo.stop(t + dur);
+  }
+
+  /** 고양이 골골송 — 낮게 울리는 진동 */
+  catPurr(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.3, Math.min(1.4, Number(power) || 1));
+    const dur = 0.72;
+    const n = this._noiseSrc(t, dur + 0.05);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.10 * P, t + 0.06);
+    g.gain.setValueAtTime(0.10 * P, t + dur * 0.8);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    // 골골 — 28Hz 로 진폭을 흔든다
+    const am = ctx.createGain();
+    am.gain.value = 0.55;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine'; lfo.frequency.value = 26;
+    const lg = ctx.createGain(); lg.gain.value = 0.45;
+    lfo.connect(lg); lg.connect(am.gain);
+    n.connect(lp); lp.connect(am); am.connect(g); g.connect(this.bus);
+    lfo.start(t); lfo.stop(t + dur);
+    const o = ctx.createOscillator();
+    o.type = 'sine'; o.frequency.value = 82;
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.05 * P, t + 0.08);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.9);
+    o.connect(og); og.connect(this.bus);
+    o.start(t); o.stop(t + dur);
+  }
+
   /** 이미 켜진 버블 — 아주 작은 틱 */
   epopTick(power = 1) {
     const ctx = this._ready(); if (!ctx) return;

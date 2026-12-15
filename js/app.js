@@ -35,6 +35,13 @@ import { Spinner } from './toys/spinner.js';
 import { Gears } from './toys/gears.js';
 import { TreeSpring } from './toys/treespring.js';
 import { Piping } from './toys/piping.js';
+import { Beads8 } from './toys/beads8.js';
+import { BeadsZig } from './toys/beadszig.js';
+import { WaterKeys } from './toys/waterkeys.js';
+import { CatKeys } from './toys/catkeys.js';
+import { GlassKiwi } from './toys/glasskiwi.js';
+import { GlassBerry } from './toys/glassberry.js';
+import { HeartScratch } from './toys/heartscratch.js';
 import { designThumb, clearThumbCache } from './toys/thumbs.js';
 import { artPath, preloadSprites, spriteStats } from './toys/art.js';
 import { VIB, VIB_GUIDE, patternFor, makeHaptic, vibrate, normalizePattern, PULSE_MAX, PATTERN_MAX } from './haptics.js';
@@ -110,6 +117,14 @@ const ACTION_WORDS = {
   gears: { gear: ['드르륵', '또각'] },
   treespring: { press: ['꾹'], boing: ['보잉', '짤랑'] },
   piping: { squeeze: ['쭈욱', '쭉'] },
+  /* v1.8.1 — 새 장난감 2차 */
+  beads8: { press: ['집었다'], tick: ['딸깍', '데굴'], tilt: ['기울'], send: ['한 알', '톡'] },
+  beadszig: { press: ['집었다'], tick: ['딸깍', '또각'], tilt: ['기울'], send: ['한 알', '톡'] },
+  waterkeys: { press: ['톡'], hit: ['또롱', '물방울'] },
+  catkeys: { press: ['야옹', '냐옹'], hit: ['골골'] },
+  glasskiwi: { press: ['딸깍'], rub: ['반짝'] },
+  glassberry: { press: ['딸깍'], rub: ['반짝'] },
+  heartscratch: { press: ['긁'], scratch: ['사각', '사각사각'], done: ['다 긁었다'] },
 };
 
 /* 콤보는 이산 행동에서만 +1 — 늘리기·끌기의 move 샘플로는 오르지 않는다 */
@@ -122,6 +137,8 @@ const COMBO_ACTIONS = new Set([
   'land', 'flap', 'cup', 'clear',
   /* v1.8.0 — 새 장난감 */
   'crack', 'burst', 'boing',
+  /* v1.8.1 — 새 장난감 2차 */
+  'tick', 'send', 'hit', 'scratch', 'rub',
 ]);
 
 /* 같은 행동이 연달아 올 때 글자가 너무 자주 뜨지 않도록 */
@@ -878,6 +895,35 @@ const GAME_META = {
     name: '짤주머니 짜기', tag: '크림을 쭉쭉 짜서 그려요',
     hint: '손가락을 끌어 크림을 짜 보세요 · 아래에서 색·굵기', unit: '줄', label: '기록', best: 'none', plain: false,
   },
+  /* ── v1.8.1 새 장난감 2차 7종 ── */
+  beads8: {
+    name: '8자 구슬길', tag: '8자 트랙을 데굴데굴 구슬 굴리기',
+    hint: '트랙을 밀어 기울이거나 구슬을 끌어 보세요', unit: '알', label: '보낸 구슬', best: 'none', plain: false,
+  },
+  beadszig: {
+    name: '지그재그 구슬길', tag: '갈지자 네 줄을 따라 구슬이 내려와요',
+    hint: '트랙을 기울여 구슬을 아래 구멍까지 보내세요', unit: '알', label: '보낸 구슬', best: 'none', plain: false,
+  },
+  waterkeys: {
+    name: '물방울 키보드', tag: '키를 누르면 물방울이 톡',
+    hint: '키를 눌러 물방울을 떨어뜨려 보세요 · 키마다 음이 달라요', unit: '번', label: '기록', best: 'none', plain: false,
+  },
+  catkeys: {
+    name: '고양이 키보드', tag: '키를 누르면 야옹 · 골골',
+    hint: '키를 눌러 고양이를 울려 보세요 · 키마다 울음이 달라요', unit: '번', label: '기록', best: 'none', plain: false,
+  },
+  glasskiwi: {
+    name: '유리 키위', tag: '유리 속 키위를 반질반질',
+    hint: '유리 키위를 톡 누르거나 문질러 보세요', unit: '번', label: '기록', best: 'none', plain: false,
+  },
+  glassberry: {
+    name: '유리 딸기', tag: '유리 속 딸기가 반짝',
+    hint: '유리 딸기를 톡 누르거나 문질러 보세요', unit: '번', label: '기록', best: 'none', plain: false,
+  },
+  heartscratch: {
+    name: '핑크하트 스크래치', tag: '분홍 코팅을 긁으면 하트가 드러나요',
+    hint: '손가락으로 코팅을 사각사각 긁어 보세요', unit: '%', label: '기록', best: 'none', plain: false,
+  },
   /* 기존 장난감을 도파민존 무대에서 그대로 쓰는 칸 */
   jelly: {
     name: '팔딱 젤리', tag: '탭하면 탱글탱글',
@@ -1301,10 +1347,12 @@ function startShooting() {
   return gameToy;
 }
 
-/* ── v1.8.0 새 장난감 8종 — 같은 무대(캔버스·루프)에서 각자 update/draw/pointer ── */
+/* ── v1.8.0·v1.8.1 새 장난감 15종 — 같은 무대(캔버스·루프)에서 각자 update/draw/pointer ── */
 const EXTRA_CLASSES = {
   sandcarve: SandCarve, foil: Foil, glasswipe: GlassWipe, glassbreak: GlassBreak,
   spinner: Spinner, gears: Gears, treespring: TreeSpring, piping: Piping,
+  beads8: Beads8, beadszig: BeadsZig, waterkeys: WaterKeys, catkeys: CatKeys,
+  glasskiwi: GlassKiwi, glassberry: GlassBerry, heartscratch: HeartScratch,
 };
 
 function startExtra(kind) {
@@ -1425,7 +1473,7 @@ function paintHub() {
     </button>`);
 }
 
-/** v1.8.0 — 새 장난감 8종 줄을 그린다 (아이콘 로드 실패 시 CSS 원이 대신) */
+/** v1.8.1 — 새 장난감 15종 줄을 그린다 (아이콘 로드 실패 시 CSS 원이 대신) */
 function paintExtras() {
   const host = document.getElementById('extra-list');
   if (!host) return;
@@ -2926,7 +2974,7 @@ function boot() {
   });
   window.__ASMR = {
     ready: true,
-    version: '1.8.0',
+    version: '1.8.1',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);

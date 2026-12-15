@@ -136,6 +136,14 @@ export const VIB_TOY = {
   gears: { gear: 'fidgetGear', spin: 'fidgetSpin', press: 'fidgetPress' },
   treespring: { press: 'fidgetPress', boing: 'fidgetBoing' },
   piping: { squeeze: 'drag', press: 'press', release: 'release' },
+  /* v1.8.1 — 새 장난감 2차 */
+  beads8: { press: 'fidgetPress', tick: 'fidgetTick', tilt: 'soft', send: 'reward' },
+  beadszig: { press: 'fidgetPress', tick: 'fidgetTick', tilt: 'soft', send: 'reward' },
+  waterkeys: { press: 'tap', hit: 'pop' },
+  catkeys: { press: 'tap', hit: 'reward' },
+  glasskiwi: { press: 'fidgetPress', rub: 'rub' },
+  glassberry: { press: 'fidgetPress', rub: 'rub' },
+  heartscratch: { press: 'fidgetPress', scratch: 'rub', done: 'reward' },
   fly: { flap: 'tap', score: 'clear', crash: 'fail' },
   epopit: { pop: 'popitPop', tick: 'fidgetTick', clear: 'reward' },
   jellycut: { slice: 'soapSlice', cup: 'reward' },
@@ -163,7 +171,7 @@ export const VIB_GUIDE = [
   { key: 'mic', label: 'ASMR 4종' },
   { key: 'up', label: '말랑 업 · 플라이' },
   { key: 'epopit', label: '전자 팝잇 · 젤리 썰기' },
-  { key: 'sandcarve', label: '새 장난감 8종' },
+  { key: 'sandcarve', label: '새 장난감 15종' },
   { key: 'result', label: '성공·실패·보상' },
 ];
 

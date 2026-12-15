@@ -1,5 +1,6 @@
-/* extra.js — v1.8.0 「새 장난감」 8종 타일 목록 (도파민존 허브의 아래 줄)
-   레퍼런스 「말랑꾹」의 전체 장난감 목록에서 우리에게 없던 것 중 1차 8종.
+/* extra.js — v1.8.1 「새 장난감」 15종 타일 목록 (도파민존 허브의 아래 줄)
+   레퍼런스 「말랑꾹」의 전체 장난감 목록에서 우리에게 없던 것 15종.
+   1차 8종(v1.8.0)에 2차 7종(v1.8.1)을 이어 붙여 한 줄로 보여 준다.
    DOPA_TILES(놀이 18칸)는 그대로 두고, 이 목록은 그 아래 '새 장난감' 줄로 붙는다.
    · art: [폴더, 파일] — 허브 아이콘과 무대가 같은 그림을 쓰진 않지만 이름·톤을 맞춘다.
    · kind 는 app.js 의 GAME_META·startGame 이 받는 대로. */
@@ -13,6 +14,13 @@ export const EXTRA_TOYS = [
   { id: 'gears', name: '톱니 스피너', sub: '맞물린 기어', art: ['extra', 'gears'], fresh: false },
   { id: 'treespring', name: '트리 스파이럴', sub: '눌렀다 통통', art: ['extra', 'treespring'], fresh: false },
   { id: 'piping', name: '짤주머니 짜기', sub: '크림을 쭉쭉', art: ['extra', 'piping'], fresh: false },
+  { id: 'beads8', name: '8자 구슬길', sub: '데굴데굴 여덟 자', art: ['extra', 'beads8'], fresh: false },
+  { id: 'beadszig', name: '지그재그 구슬길', sub: '갈지자로 데굴', art: ['extra', 'beadszig'], fresh: false },
+  { id: 'waterkeys', name: '물방울 키보드', sub: '톡 누르면 물방울', art: ['extra', 'waterkeys'], fresh: false },
+  { id: 'catkeys', name: '고양이 키보드', sub: '야옹 골골 발바닥', art: ['extra', 'catkeys'], fresh: false },
+  { id: 'glasskiwi', name: '유리 키위', sub: '유리 속 초록 키위', art: ['extra', 'glasskiwi'], fresh: false },
+  { id: 'glassberry', name: '유리 딸기', sub: '유리 속 빨간 딸기', art: ['extra', 'glassberry'], fresh: false },
+  { id: 'heartscratch', name: '핑크하트 스크래치', sub: '긁으면 하트가', art: ['extra', 'heartscratch'], fresh: false },
 ];
 
 export function extraTile(id) {
