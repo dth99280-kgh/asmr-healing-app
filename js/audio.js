@@ -90,6 +90,10 @@ export class AudioEngine {
     this.volume = 0.75;
     this.enabled = true;
     this.unlocked = false;
+    /* v1.8.3 — 짧은 소리 동시 발화 제한(연타 때 보이스가 쌓여 버벅이지 않게) */
+    this._voiceLog = new Map();
+    this.voiceDrops = 0;
+    this.voicePeak = 0;
   }
 
   /* ── 준비 ───────────────────────────────────────── */
@@ -434,6 +438,28 @@ export class AudioEngine {
     return ctx;
   }
 
+  /* v1.8.3 — 짧은 효과음 하나가 동시에 몇 개까지 울릴지 제한한다.
+     gap: 같은 소리를 이 간격(ms) 안에 또 요청하면 생략(중복 방지)
+     max: 최근 400ms 안에 이미 이만큼 울렸으면 생략 */
+  _allowVoice(key, gap = 0, max = 99) {
+    if (!this.ctx) return true;
+    const now = this.ctx.currentTime * 1000;
+    let log = this._voiceLog.get(key);
+    if (!log) { log = []; this._voiceLog.set(key, log); }
+    while (log.length && now - log[0] > 400) log.shift();
+    if (log.length >= max) { this.voiceDrops++; return false; }
+    if (gap && log.length && now - log[log.length - 1] < gap) { this.voiceDrops++; return false; }
+    log.push(now);
+    if (log.length > this.voicePeak) this.voicePeak = log.length;
+    return true;
+  }
+
+  voiceStats() {
+    const out = {};
+    this._voiceLog.forEach((v, k) => { if (v.length) out[k] = v.length; });
+    return { active: out, drops: this.voiceDrops, peak: this.voicePeak };
+  }
+
   _noiseSrc(t, dur) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
@@ -554,6 +580,8 @@ export class AudioEngine {
   /* ── 왁뿌볼 ───────────────────────────────────────── */
   waxCrack(power = 1) {
     const ctx = this._ready(); if (!ctx) return;
+    /* v1.8.3 — 연타 때 같은 균열 소리가 400ms 안에 5개를 넘거나 30ms 안에 겹치면 생략 */
+    if (!this._allowVoice('waxCrack', 30, 5)) return;
     const t = ctx.currentTime;
     const dur = 0.09 + power * 0.05;
 
@@ -590,6 +618,7 @@ export class AudioEngine {
 
   waxScrape() {
     const ctx = this._ready(); if (!ctx) return;
+    if (!this._allowVoice('waxScrape', 40, 4)) return;
     const t = ctx.currentTime;
     const n = this._noiseSrc(t, 0.14);
     const bp = ctx.createBiquadFilter();

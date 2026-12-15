@@ -2310,35 +2310,64 @@ function closeDesignSheet({ silent = false } = {}) {
   if (btn) btn.setAttribute('aria-expanded', 'false');
 }
 
-/* 시트를 아래로 쓸어내려 닫기 */
-const sheetEl = document.getElementById('design-sheet');
-let sheetDrag = null;
-if (sheetEl) {
-  sheetEl.addEventListener('touchstart', (e) => {
-    if (!sheetOpen || e.touches.length !== 1) { sheetDrag = null; return; }
-    if (sheetEl.scrollTop > 0) { sheetDrag = null; return; }
-    sheetDrag = { y: e.touches[0].clientY, dy: 0 };
+/* ───────── v1.8.3 — 시트를 아래로 쓸어내려 닫기 (내부 스크롤과 분리) ─────────
+   예전에는 시트 바깥 scrollTop이 0이면 어떤 터치에서든 닫기 드래그를 시작했다.
+   키캡처럼 안쪽(.ds-sections·.ds-grid)이 스크롤되는 시트는 바깥 scrollTop이 늘 0이라,
+   목록을 스크롤하는 동안에도 시트가 손가락을 따라 내려가 닫혔다.
+   이제 닫기 드래그는 ① 시트 안 모든 스크롤 영역이 최상단이고
+   ② 터치가 스크롤 영역 밖(그립·헤더·여백)에서 시작할 때만 시작한다.
+   제스처 도중 어느 스크롤 영역이든 움직이면 즉시 취소하고 원래 자리로 되돌린다. */
+const SHEET_SCROLL_SEL = '.ds-sections, .ds-grid, .cs-body, .rq-body';
+
+function sheetScrollBoxes(root) {
+  const out = [];
+  if (root.scrollHeight - root.clientHeight > 2) out.push(root);
+  root.querySelectorAll(SHEET_SCROLL_SEL).forEach((el) => {
+    if (el.scrollHeight - el.clientHeight > 2) out.push(el);
+  });
+  return out;
+}
+
+function attachSwipeClose(root, isOpen, onClose) {
+  if (!root) return;
+  let drag = null;
+  const reset = () => { root.style.transition = ''; root.style.transform = ''; };
+  root.addEventListener('touchstart', (e) => {
+    drag = null;
+    if (!isOpen() || e.touches.length !== 1) return;
+    const target = e.target;
+    if (target && target.closest && target.closest(SHEET_SCROLL_SEL)) return;
+    const boxes = sheetScrollBoxes(root);
+    if (boxes.some((b) => b.scrollTop > 0)) return;
+    drag = { y: e.touches[0].clientY, dy: 0, boxes, tops: boxes.map((b) => b.scrollTop) };
   }, { passive: true });
-  sheetEl.addEventListener('touchmove', (e) => {
-    if (!sheetDrag || e.touches.length !== 1) return;
-    const dy = e.touches[0].clientY - sheetDrag.y;
-    sheetDrag.dy = dy;
+  root.addEventListener('touchmove', (e) => {
+    if (!drag) return;
+    if (e.touches.length !== 1) { drag = null; reset(); return; }
+    for (let i = 0; i < drag.boxes.length; i++) {
+      if (drag.boxes[i].scrollTop !== drag.tops[i]) { drag = null; reset(); return; }
+    }
+    const dy = e.touches[0].clientY - drag.y;
+    drag.dy = dy;
     if (dy > 0) {
-      sheetEl.style.transition = 'none';
-      sheetEl.style.transform = `translateY(${Math.round(dy)}px)`;
+      root.style.transition = 'none';
+      root.style.transform = `translateY(${Math.round(dy)}px)`;
     }
   }, { passive: true });
   const endDrag = () => {
-    if (!sheetDrag) return;
-    const dy = sheetDrag.dy;
-    sheetDrag = null;
-    sheetEl.style.transition = '';
-    if (dy > 70) closeDesignSheet();
-    else sheetEl.style.transform = '';
+    if (!drag) return;
+    const dy = drag.dy;
+    drag = null;
+    root.style.transition = '';
+    if (dy > 70) onClose();
+    else root.style.transform = '';
   };
-  sheetEl.addEventListener('touchend', endDrag);
-  sheetEl.addEventListener('touchcancel', endDrag);
+  root.addEventListener('touchend', endDrag);
+  root.addEventListener('touchcancel', endDrag);
 }
+
+const sheetEl = document.getElementById('design-sheet');
+attachSwipeClose(sheetEl, () => sheetOpen, closeDesignSheet);
 
 /* ══════════ v1.5.0 1단계 — 나만의 커스텀 만들기 ══════════ */
 
@@ -2507,36 +2536,9 @@ function deleteCustomPreset(id) {
   return true;
 }
 
-/* 시트를 아래로 쓸어내려 닫기 */
+/* 시트를 아래로 쓸어내려 닫기 — 디자인 시트와 같은 규칙(v1.8.3) */
 const customSheetEl = document.getElementById('custom-sheet');
-let csDrag = null;
-if (customSheetEl) {
-  customSheetEl.addEventListener('touchstart', (e) => {
-    if (!csOpen || e.touches.length !== 1) { csDrag = null; return; }
-    const bodyEl = document.getElementById('custom-body');
-    if (bodyEl && bodyEl.scrollTop > 0) { csDrag = null; return; }
-    csDrag = { y: e.touches[0].clientY, dy: 0 };
-  }, { passive: true });
-  customSheetEl.addEventListener('touchmove', (e) => {
-    if (!csDrag || e.touches.length !== 1) return;
-    const dy = e.touches[0].clientY - csDrag.y;
-    csDrag.dy = dy;
-    if (dy > 0) {
-      customSheetEl.style.transition = 'none';
-      customSheetEl.style.transform = `translateY(${Math.round(dy)}px)`;
-    }
-  }, { passive: true });
-  const endCsDrag = () => {
-    if (!csDrag) return;
-    const dy = csDrag.dy;
-    csDrag = null;
-    customSheetEl.style.transition = '';
-    if (dy > 70) closeCustomSheet();
-    else customSheetEl.style.transform = '';
-  };
-  customSheetEl.addEventListener('touchend', endCsDrag);
-  customSheetEl.addEventListener('touchcancel', endCsDrag);
-}
+attachSwipeClose(customSheetEl, () => csOpen, closeCustomSheet);
 
 function setTheme(themeId) {
   if (!playToy) return;
@@ -2976,7 +2978,7 @@ function boot() {
   });
   window.__ASMR = {
     ready: true,
-    version: '1.8.2',
+    version: '1.8.3',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
@@ -3023,6 +3025,16 @@ function boot() {
     }),
     stageInfo: () => stageInfo(),
     audioState: () => (audio.ctx ? audio.ctx.state : 'none'),
+    /* v1.8.3 — 연타 최적화 검증용 */
+    voices: () => audio.voiceStats(),
+    hapticStats: () => (playToy && playToy.haptic ? { throttled: playToy.haptic.throttled || 0 } : null),
+    probeVoices: (n = 8) => { for (let i = 0; i < n; i++) audio.waxCrack(1); return audio.voiceStats(); },
+    probeHaptic: (n = 8) => {
+      const h = playToy && playToy.haptic;
+      if (!h) return null;
+      for (let i = 0; i < n; i++) h('crack');
+      return { throttled: h.throttled || 0 };
+    },
     vibTable: () => ({ ...VIB }),
     vibNormalize: (v) => normalizePattern(v),
     vibLimits: () => ({ pulse: PULSE_MAX, pattern: PATTERN_MAX }),

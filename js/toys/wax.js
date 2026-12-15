@@ -213,8 +213,16 @@ export class Wax {
     this.phase = 'shell';
     this.damage = 0;
     this.cracks = [];
+    this._crackEpoch = 0;      // v1.8.3 — 균열 레이어 캐시 무효화 표식
+    this._crackLayer = null;
+    this._crackLayerKey = null;
+    this._crackDone = [];
+    this._crackGrow = [];
     this.shards = [];
     this.parts = [];
+    this._partPool = [];       // v1.8.3 — 파편 풀(연타 때 매번 새 객체를 만들지 않는다)
+    this._partMax = 80;        // v1.8.3 — 동시에 살아 있는 파편 상한
+    this._partPeak = 0;        // v1.8.3 — 검증용: 실제로 찍힌 최대 파편 수
     this.rings = [];
     this.taps = 0;
     this.appear = 1;
@@ -310,6 +318,7 @@ export class Wax {
     this.phase = 'shell';
     this.damage = 0;
     this.cracks = [];
+    this._crackEpoch = (this._crackEpoch || 0) + 1;
     this.shards = [];
     this.parts = [];
     this.rings = [];
@@ -410,7 +419,20 @@ export class Wax {
     this.damage = Math.min(1, this.damage + 0.088 * scale * (1 + this.damage * 0.7));
     this.impacts.push({ x, y, r: 2 + Math.random() * 2.2, born: this.t });
     if (this.impacts.length > 14) this.impacts.shift();
-    if (this.cracks.length > 120) this.cracks.splice(0, this.cracks.length - 120);
+    if (this.cracks.length > 120) {
+      this.cracks.splice(0, this.cracks.length - 120);
+      this._crackEpoch += 1;          // v1.8.3 — 오래된 균열이 빠지면 캐시를 다시 굽는다
+    }
+  }
+
+  /* v1.8.3 — 파편을 풀에서 꺼내 쓴다. 상한(_partMax)을 넘기면 새로 만들지 않는다. */
+  _particle(x, y, vx, vy, r, decay, c, life = 1) {
+    if (this.parts.length >= this._partMax) return null;
+    const p = this._partPool.pop() || {};
+    p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.r = r; p.life = life; p.decay = decay; p.c = c;
+    this.parts.push(p);
+    if (this.parts.length > this._partPeak) this._partPeak = this.parts.length;
+    return p;
   }
 
   _burst(x, y, n) {
@@ -418,11 +440,11 @@ export class Wax {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU;
       const sp = rand(30, 160);
-      this.parts.push({
-        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30,
-        r: rand(1, 2.6), life: 1, decay: rand(0.9, 2.1),
-        c: T.glitter[Math.floor(Math.random() * T.glitter.length)],
-      });
+      this._particle(
+        x, y, Math.cos(a) * sp, Math.sin(a) * sp - 30,
+        rand(1, 2.6), rand(0.9, 2.1),
+        T.glitter[Math.floor(Math.random() * T.glitter.length)],
+      );
     }
   }
 
@@ -493,12 +515,12 @@ export class Wax {
     for (let i = 0; i < 46; i++) {
       const a = Math.random() * TAU;
       const sp = rand(60, 420);
-      this.parts.push({
-        x: Math.cos(a) * R * 0.6, y: Math.sin(a) * R * 0.6,
-        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 80,
-        r: rand(1.2, 3.4), life: 1, decay: rand(0.7, 1.6),
-        c: T.glitter[Math.floor(Math.random() * T.glitter.length)],
-      });
+      this._particle(
+        Math.cos(a) * R * 0.6, Math.sin(a) * R * 0.6,
+        Math.cos(a) * sp, Math.sin(a) * sp - 80,
+        rand(1.2, 3.4), rand(0.7, 1.6),
+        T.glitter[Math.floor(Math.random() * T.glitter.length)],
+      );
     }
     this.rings.push({ r: R * 0.4, life: 1, max: R * 2.1 });
     this.rings.push({ r: R * 0.72, life: 0.8, max: R * 2.6 });
@@ -569,14 +591,19 @@ export class Wax {
     }
     this.shards = this.shards.filter((s) => s.life > 0);
 
-    for (const p of this.parts) {
+    /* v1.8.3 — 죽은 파편은 풀로 돌려 재사용(제자리 압축, 매 프레임 새 배열을 만들지 않는다) */
+    let alive = 0;
+    for (let i = 0; i < this.parts.length; i++) {
+      const p = this.parts[i];
       p.vy += 520 * dt;
       p.vx *= 1 - 1.4 * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.life -= p.decay * dt;
+      if (p.life > 0) this.parts[alive++] = p;
+      else if (this._partPool.length < 160) this._partPool.push(p);
     }
-    this.parts = this.parts.filter((p) => p.life > 0);
+    this.parts.length = alive;
 
     for (const r of this.rings) {
       r.r += (r.max - r.r) * 6 * dt;
@@ -594,6 +621,7 @@ export class Wax {
     this.coatActive = true;
     this.insideVisible = true;
     this.cracks = [];
+    this._crackEpoch = (this._crackEpoch || 0) + 1;
     this.damage = 0;
     this.impacts = [];
     this.pressSquash = 0;
@@ -618,6 +646,7 @@ export class Wax {
     this.insideVisible = false;
     this.appear = Math.max(this.appear, 0.45);
     this.cracks = [];
+    this._crackEpoch = (this._crackEpoch || 0) + 1;
     this.damage = 0;
     this.impacts = [];
     this.pressSquash = 0;
@@ -1190,34 +1219,74 @@ export class Wax {
     ctx.stroke();
   }
 
+  /* v1.8.3 — 다 자란 균열은 오프스크린 레이어에 한 번만 그리고, 매 프레임은 blit만 한다.
+     전에는 균열 하나마다 선분을 여러 번 stroke해서, 연타로 균열이 50개쯤 쌓이면
+     프레임마다 수백 번의 stroke가 레스터화 비용으로 쌓여 프레임이 떨어졌다.
+     자라나는 중(0.26초)인 균열만 그 프레임에 직접 그린다. 모양은 그대로다. */
   _drawCracks(ctx, T, R) {
+    const deep = clamp((this.damage - 0.45) / 0.55, 0, 1);
+    const done = this._crackDone || (this._crackDone = []);
+    done.length = 0;
+    const growing = this._crackGrow || (this._crackGrow = []);
+    growing.length = 0;
+    for (const c of this.cracks) {
+      const prog = clamp((this.t - c.born) / 0.26, 0, 1);
+      if (prog <= 0) continue;
+      if (prog >= 1) done.push(c); else growing.push(c);
+    }
+
+    const S = Math.ceil(R * 2.4);
+    const bucket = Math.round(deep * 10);
+    /* 레이어는 지금 그리는 캔버스와 1:1 해상도로 굽는다(줄어들며 흐려지지 않게) */
+    let eff = 1;
+    if (ctx.getTransform) {
+      const m = ctx.getTransform();
+      eff = Math.max(1, Math.hypot(m.a, m.b));
+    }
+    const ss = Math.max(1, Math.round(eff * 2) / 2);
+    const key = `${done.length}|${bucket}|${Math.round(R)}|${ss}|${this._crackEpoch}`;
+    if (!this._crackLayer) this._crackLayer = createLayer();
+    if (key !== this._crackLayerKey) {
+      this._crackLayerKey = key;
+      this.crackLayerBuilds = (this.crackLayerBuilds || 0) + 1;
+      const lctx = resizeLayer(this._crackLayer, S, S, ss);
+      lctx.save();
+      lctx.translate(S / 2, S / 2);
+      this._paintCrackSet(lctx, done, T, deep, 1);
+      lctx.restore();
+    }
+    if (done.length) {
+      ctx.drawImage(this._crackLayer.canvas, -S / 2, -S / 2, S, S);
+    }
+    if (growing.length) this._paintCrackSet(ctx, growing, T, deep, null);
+  }
+
+  /* 균열 한 무리를 세 패스(속 살 → 그림자 흠 → 빛나는 선)로 긋는다. prog=1이면 다 자란 균열 */
+  _paintCrackSet(ctx, list, T, deep, fixedProg) {
+    if (!list.length) return;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     /* v1.6.2 — damage 가 깊어지면 틈이 벌어지고 속 크림 색이 비친다 */
-    const deep = clamp((this.damage - 0.45) / 0.55, 0, 1);
     if (deep > 0.01) {
       const cream = (T.fill && (T.fill.c2 || T.fill.c1)) || '#fff1dc';
-      for (const c of this.cracks) {
-        const prog = clamp((this.t - c.born) / 0.26, 0, 1);
-        if (prog <= 0) continue;
+      for (const c of list) {
+        const prog = fixedProg === null ? clamp((this.t - c.born) / 0.26, 0, 1) : fixedProg;
         ctx.strokeStyle = withAlpha(cream, 0.55 * deep);
         ctx.lineWidth = c.w + 1.6 + 2.6 * deep;
         this._traceLine(ctx, c.pts, prog, 0, ctx.lineWidth);
       }
     }
     // 그림자(홈)를 먼저 깔고
-    for (const c of this.cracks) {
-      const prog = clamp((this.t - c.born) / 0.26, 0, 1);
-      if (prog <= 0) continue;
+    for (const c of list) {
+      const prog = fixedProg === null ? clamp((this.t - c.born) / 0.26, 0, 1) : fixedProg;
       ctx.strokeStyle = `rgba(96,52,60,${0.22 + 0.22 * deep})`;
       ctx.lineWidth = (c.w + 1.2) * (1 + 0.55 * deep);
       this._traceCrack(ctx, c.pts, prog, 1.1 + deep * 1.4, 0);
     }
     // 그 위로 끝이 가늘어지는 빛나는 균열
-    for (const c of this.cracks) {
-      const prog = clamp((this.t - c.born) / 0.26, 0, 1);
-      if (prog <= 0) continue;
+    for (const c of list) {
+      const prog = fixedProg === null ? clamp((this.t - c.born) / 0.26, 0, 1) : fixedProg;
       this._traceCrack(ctx, c.pts, prog, 0, c.w);
     }
     ctx.restore();
@@ -2155,6 +2224,11 @@ export class Wax {
       cracks: this.cracks.length,
       shards: this.shards.length,
       debris: this.shards.length + this.parts.length,
+      parts: this.parts.length,
+      partMax: this._partMax,
+      partPeak: this._partPeak,
+      partPool: this._partPool.length,
+      crackLayerBuilds: this.crackLayerBuilds || 0,
       shatterT: +Math.max(0, this.shatterT).toFixed(2),
       reformT: +Math.max(0, this.reformT).toFixed(2),
       prepMs: this.prepMs == null ? -1 : this.prepMs,

@@ -221,13 +221,21 @@ export function vibrate(value) {
 
 /** 앱이 토이에 넘겨주는 haptic 함수를 만든다 */
 export function makeHaptic({ type = null, enabled = () => true } = {}) {
+  /* v1.8.3 — 같은 패턴이 40ms 안에 또 오면 무시한다(연타 때 진동이 겹겹이 쌓이는 것 방지) */
+  let lastKey = null;
+  let lastAt = 0;
   const fn = (kind) => {
     if (!enabled()) return null;
     const p = patternFor(type, kind);
     if (!p) return null;
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    if (p.key === lastKey && now - lastAt < 40) { fn.throttled = (fn.throttled || 0) + 1; return null; }
+    lastKey = p.key;
+    lastAt = now;
     vibrate(p.value);
     return p;
   };
   fn.lastPattern = null;
+  fn.throttled = 0;
   return fn;
 }
