@@ -662,6 +662,10 @@ function mountPlay(meta, opts = {}) {
     onAction: (kind, info) => reportAction(playToy, kind, info),
   });
   if (!playToy) { customPlay = null; return; }
+  /* v1.8.5 — 슬라임은 캔버스를 화면 가장자리까지 채우고, 헤더·캐러샙·하단 패널은 그 위에 띄운다 */
+  const fullStage = playToy.type === 'slime';
+  playEl.classList.toggle('is-full', fullStage);
+  if (playToy.setFull) playToy.setFull(fullStage);
   audio.setToy(cu ? null : meta.id);     // 커스텀 소리는 자체 레벨(트림 1.0)
   if (cu) {
     applyCustomLook(playToy, cu);
@@ -724,6 +728,8 @@ function closePlay({ fromHistory = false } = {}) {
   closeDesignSheet({ silent: true });
   closeCustomSheet({ silent: true });
   playEl.classList.remove('is-open');
+  playEl.classList.remove('is-full');
+  playEl.style.removeProperty('--fb');
   playEl.setAttribute('aria-hidden', 'true');
   if (playToy) { playToy.cancelAll?.(); playToy = null; }
   playId = null;
@@ -1930,6 +1936,17 @@ function deleteRequest(id) {
 }
 
 /* ── 플레이 캔버스 ────────────────────────────────────── */
+/* v1.8.5 — 위·아래에 떠 있는 UI가 가리는 높이 (전체 화면 슬라임이 피해 가는 자리) */
+function playInsets() {
+  const sr = stageEl.getBoundingClientRect();
+  const tw = document.querySelector('.toy-tabs-wrap');
+  const tr = tw ? tw.getBoundingClientRect() : null;
+  const br = playBottom ? playBottom.getBoundingClientRect() : null;
+  const top = tr && tr.height > 0 ? Math.max(0, Math.round(tr.bottom - sr.top)) : 0;
+  const bottom = br && br.height > 0 ? Math.max(0, Math.round(sr.bottom - br.top)) : 0;
+  return { top, bottom };
+}
+
 function resizePlayCanvas() {
   if (!playToy) return;
   const rect = stageEl.getBoundingClientRect();
@@ -1939,6 +1956,11 @@ function resizePlayCanvas() {
   canvas.width = Math.round(canvasW * dpr);
   canvas.height = Math.round(canvasH * dpr);
   ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (playToy.setInsets && playToy.fullStage) {
+    const ins = playInsets();
+    playToy.setInsets(ins.top, ins.bottom);
+    playEl.style.setProperty('--fb', `${ins.bottom}px`);
+  }
   playToy.resize(canvasW, canvasH);
 }
 
@@ -2095,7 +2117,8 @@ function tick(t) {
   } else if (playOpen && playToy) {
     const d0 = performance.now();
     ctx2d.clearRect(0, 0, canvasW, canvasH);
-    drawStage(ctx2d, canvasW, canvasH, { variant: ART.variant, backdrop: backdropId });
+    /* v1.8.5 — 전체 화면 슬라임은 자기 표면으로 캔버스를 채우므로 공용 무대를 깔지 않는다 */
+    if (!playToy.fullStage) drawStage(ctx2d, canvasW, canvasH, { variant: ART.variant, backdrop: backdropId });
     playToy.update(dt);
     playToy.draw(ctx2d);
     const dm = performance.now() - d0;
@@ -2560,6 +2583,7 @@ function setTheme(themeId) {
   backdropId = backdropFor(t);
   buildControls();
   paintSheet();
+  if (playToy.fullStage) resizePlayCanvas();   // v1.8.5 — 테마가 바뀌면 표면을 다시 굽는다
   audio.uiTap();
   haptic('soft');
 }
@@ -2987,7 +3011,7 @@ function boot() {
   });
   window.__ASMR = {
     ready: true,
-    version: '1.8.4',
+    version: '1.8.5',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);

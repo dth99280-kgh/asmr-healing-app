@@ -191,9 +191,44 @@ export class Slime {
     this._mixKey = '';
     this._pal = [];
     this._palKey = '';
+
+    /* v1.8.5 — 전체 화면 슬라임 무대 */
+    this.full = false;          // true면 캔버스 전체가 슬라임 표면
+    this.insetTop = 0;          // 위에 떠 있는 바(헤더·캐러셀)가 가리는 높이
+    this.insetBottom = 0;       // 아래 하단 패널이 가리는 높이
+    this.surf = null;           // 화면 전체 표면 레이어(한 번만 굽는다)
+    this._surfKey = '';
+    this.surfBuilds = 0;
+    this.surfBuildMs = 0;
+    this.marks = [];            // 손이 남긴 자국(오목한 자리·긁힌 결)
   }
 
   get themeInfo() { return SLIME_THEMES[this.theme]; }
+
+  /* v1.8.5 — 화면 전체를 슬라임으로 채우는 모드 (플레이 화면에서만 켠다) */
+  get fullStage() { return this.full; }
+
+  setFull(on) {
+    const v = !!on;
+    if (v === this.full) return this.full;
+    this.full = v;
+    this._surfKey = '';
+    this.marks = [];
+    if (this.w > 0) this.layout(this.w, this.h);
+    return this.full;
+  }
+
+  /** 위·아래에 떠 있는 UI가 가리는 높이 — 무대 중심과 손 닿는 자리를 그 안으로 옮긴다 */
+  setInsets(top = 0, bottom = 0) {
+    const t = Math.max(0, Math.round(top));
+    const b = Math.max(0, Math.round(bottom));
+    if (t === this.insetTop && b === this.insetBottom) return false;
+    this.insetTop = t;
+    this.insetBottom = b;
+    this._palKey = '';
+    if (this.w > 0) this.layout(this.w, this.h);
+    return true;
+  }
 
   setTheme(i) {
     this.theme = ((i % SLIME_THEMES.length) + SLIME_THEMES.length) % SLIME_THEMES.length;
@@ -227,8 +262,15 @@ export class Slime {
     const prevR = this.R || 1;
     this.w = w; this.h = h;
     this.cx = w / 2;
-    this.cy = h * 0.53;
-    this.R = Math.min(w * 0.285, h * 0.205);
+    if (this.full) {
+      /* 화면 전체가 젤 — 위·아래 UI 사이의 보이는 자리 가운데에 손 닿는 덩어리를 둔다 */
+      const avail = Math.max(140, h - this.insetTop - this.insetBottom);
+      this.cy = this.insetTop + avail * 0.52;
+      this.R = Math.min(w * 0.40, avail * 0.32);
+    } else {
+      this.cy = h * 0.53;
+      this.R = Math.min(w * 0.285, h * 0.205);
+    }
     if (!this.pts.length) this._initPoints();
     else {
       const s = this.R / prevR;
@@ -289,6 +331,8 @@ export class Slime {
   /* ── 입력 ───────────────────────────────────────── */
   /** 변형된 실루엣 안쪽(또는 살짝 바깥)을 잡을 수 있다 — 늘어난 끝도 잡힌다 */
   _hit(lx, ly) {
+    /* v1.8.5 전체 화면 — 화면 어디를 눌러도 젤 표면이 반응한다 */
+    if (this.full) return true;
     const pts = this.pts;
     if (pts.length >= 3) {
       let inside = false;
@@ -327,6 +371,7 @@ export class Slime {
       angle, dmin: bd, dragLen: 0, t0: this.t,
       width: 0.80 + 0.30 * clamp(bd / (this.R * 0.90), 0, 1),
       capped: false, capT: 0, thin: 0,
+      markX: lx, markY: ly,   // v1.8.5 — 표면에 남기는 자국 시작점
     });
     this.pressCount++;
     if (!this.idle) { this.audio?.slimePull(); this.haptic?.('press'); }
@@ -340,6 +385,20 @@ export class Slime {
     if (this.mixColor) this.knead(x, y, 0.75);
     const lx = x - this.cx, ly = y - this.cy;
     p.gx = lx; p.gy = ly;
+    /* v1.8.5 — 끌린 자리에 젖은 결이 남는다 */
+    if (this.full && !p.broken) {
+      const seg = Math.hypot(lx - p.markX, ly - p.markY);
+      if (seg > this.R * 0.30) {
+        this._addMark({
+          kind: 'streak',
+          x0: this.cx + p.markX, y0: this.cy + p.markY, x1: x, y1: y,
+          w: this.R * (0.10 + Math.random() * 0.06),
+          bend: (Math.random() - 0.5) * this.R * 0.20,
+          a: 0.62, life: 1, decay: 0.30 + Math.random() * 0.12,
+        });
+        p.markX = lx; p.markY = ly;
+      }
+    }
     // 끊어진 터치는 이 터치가 끝날 때까지 다시 붙지 않는다 (새로 터치하면 다시 잡힘)
     if (p.broken) return true;
 
@@ -376,6 +435,15 @@ export class Slime {
     const p = this.pulls.get(id);
     if (!p) return false;
     const len = Math.hypot(p.pullX, p.pullY);
+    /* v1.8.5 — 손을 떼도 눌린 자리가 한동안 남는다 (젤에 난 손자국) */
+    if (this.full && p.depth > 0.04) {
+      this._addMark({
+        kind: 'dent',
+        x: this.cx + p.x, y: this.cy + p.y,
+        r: this.R * (0.42 + 0.18 * clamp(p.depth, 0, 1)),
+        a: clamp(0.28 + p.depth * 0.55, 0, 0.92), life: 1, decay: 0.20,
+      });
+    }
     p.held = false;
     p.tx = 0; p.ty = 0;
     if (!this.idle) {
@@ -397,6 +465,14 @@ export class Slime {
       p.vx += rand(-0.6, 0.6) * this.R * 0.02 * amount;
       p.vy += rand(-0.6, 0.6) * this.R * 0.02 * amount;
     }
+  }
+
+  /* v1.8.5 — 전체 화면 표면에 남는 자국 (오목한 자리 · 끌린 결) */
+  _addMark(mk) {
+    if (!this.full || !mk) return null;
+    this.marks.push(mk);
+    while (this.marks.length > 36) this.marks.shift();
+    return mk;
   }
 
   /** 줄기가 끊어진다 — 끝이 가늘어지다 실제로 끊어지고 방울이 튄다 */
@@ -438,6 +514,7 @@ export class Slime {
     this.clearMix();
     this.drops = [];
     this.tails = [];
+    this.marks = [];
     this.snapFlash = 0;
     this.strandLen = 0;
     this.strandW = 0;
@@ -523,7 +600,7 @@ export class Slime {
 
   /** 팔레트 자리 — 화면 아래 가운데 한 줄 */
   _placePalette() {
-    const key = `${Math.round(this.w)}x${Math.round(this.h)}`;
+    const key = `${Math.round(this.w)}x${Math.round(this.h)}|${this.full ? this.insetBottom : 0}`;
     if (this._palKey === key && this._pal.length) return this._pal;
     const n = MIX_COLORS.length;
     const gap = 44;
@@ -531,7 +608,9 @@ export class Slime {
     const labelW = 40;
     const totalW = labelW + gap * n;
     const x0 = clamp((this.w - totalW) / 2, 8, this.w);
-    const y = this.h - 26;
+    /* 전체 화면: 하단 패널 위 · 몰입 모드에서는 '복귀' 버튼 위 */
+    const pad = this.full ? this.insetBottom + (this.insetBottom < 40 ? 62 : 4) : 0;
+    const y = this.h - 26 - pad;
     const out = [];
     for (let i = 0; i < n; i++) {
       out.push({ i, x: x0 + labelW + gap * i + gap / 2 - 4, y, r });
@@ -814,6 +893,12 @@ export class Slime {
       tl.life -= dt * 2.6;
     }
     this.tails = this.tails.filter((tl) => tl.life > 0);
+
+    /* v1.8.5 — 표면 자국은 천천히 사라진다 */
+    if (this.marks.length) {
+      for (const mk of this.marks) mk.life -= dt * (mk.decay || 0.3);
+      this.marks = this.marks.filter((mk) => mk.life > 0);
+    }
   }
 
   maxDisp() {
@@ -831,6 +916,8 @@ export class Slime {
      매 프레임 drawImage. 기포·눌림·늘어남만 매 프레임 그린다.
      ══════════════════════════════════════════════════ */
   draw(ctx) {
+    /* v1.8.5 — 전체 화면 모드: 화면 전체가 젤 표면 */
+    if (this.full) { this._drawFullStage(ctx); return; }
     const { cx, cy, R } = this;
     if (R < 4 || !this.pts.length) return;
     const T = this.themeInfo;
@@ -904,70 +991,8 @@ export class Slime {
     closedSpline(ctx, pts);
     ctx.clip();
 
-    // 내부 기포 — 반투명한 몸속에 떠 있는 공기 (변형을 따라 흐른다)
-    for (const b of this.bubbles) {
-      const bx = cx + b.px;
-      const by = cy + b.py;
-      const br = b.r * R;
-      const rx = br * b.sx;
-      const ry = br * b.sy;
-      ctx.save();
-      ctx.translate(bx, by);
-      ctx.rotate(b.ang);
-      const bg = ctx.createRadialGradient(-rx * 0.3, -ry * 0.35, Math.min(rx, ry) * 0.1, 0, 0, Math.max(rx, ry));
-      bg.addColorStop(0, 'rgba(255,255,255,0.85)');
-      bg.addColorStop(0.65, rgba(T.glow, 0.35));
-      bg.addColorStop(1, rgba(T.deep, 0.10));
-      ctx.fillStyle = bg;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.beginPath();
-      ctx.ellipse(-rx * 0.32, -ry * 0.34, Math.max(0.8, rx * 0.24), Math.max(0.8, ry * 0.24), 0, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    /* v1.6.2 — 마블링: 반죽한 자리에 보조 색이 소용돌이로 섞여 든다.
-       주무를수록(mixAmt↑) 얼룩의 진하기가 옅어지고 몸통 전체 색이 섞인 색으로 간다. */
-    if (this.mixColor && this.marbles.length) {
-      const fade = 1 - clamp(this.mixAmt, 0, 1) * 0.82;
-      for (const mb of this.marbles) {
-        const mx = cx + mb.x;
-        const my = cy + mb.y;
-        const rr = mb.r * (1 + Math.sin(this.t * 1.6 + mb.born) * 0.03);
-        ctx.save();
-        ctx.translate(mx, my);
-        ctx.rotate(mb.ang + this.t * mb.spin * 0.35);
-        // 소용돌이 — 두 갈래 나선
-        for (let k = 0; k < 2; k++) {
-          ctx.beginPath();
-          ctx.globalAlpha = (0.5 * fade) / (k + 1);
-          ctx.strokeStyle = this.mixColor;
-          ctx.lineWidth = Math.max(2, rr * 0.42);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.arc(0, 0, rr * (0.30 + 0.38 * k), k ? 0.4 : 2.2, k ? 4.0 : 5.6);
-          ctx.stroke();
-        }
-        // 얼룩 중심
-        const g2 = ctx.createRadialGradient(0, 0, rr * 0.05, 0, 0, rr);
-        g2.addColorStop(0, withAlpha(this.mixColor, 0.55 * fade));
-        g2.addColorStop(0.62, withAlpha(this.mixColor, 0.24 * fade));
-        g2.addColorStop(1, withAlpha(this.mixColor, 0));
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = g2;
-        ctx.beginPath();
-        ctx.arc(0, 0, rr, 0, TAU);
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.globalAlpha = 1;
-    }
+    this._drawBubbles(ctx, T);
+    this._drawMarbles(ctx, T);
 
     // 눌린 자리 그늘 — 손가락이 파고든 곳이 살짝 가라앉아 보인다
     for (const d of this.pulls.values()) {
@@ -1020,53 +1045,7 @@ export class Slime {
       ctx.restore();
     }
 
-    // 끊긴 자리 — 짧게 줄어드는 실오라기
-    for (const tl of this.tails) {
-      if (tl.life <= 0) continue;
-      const ax = cx + tl.x, ay = cy + tl.y;
-      const bx = ax - tl.ux * tl.len, by = ay - tl.uy * tl.len;
-      const nx = -tl.uy, ny = tl.ux;
-      const w = Math.max(1.2, R * 0.05 * tl.life);
-      ctx.save();
-      ctx.globalAlpha = clamp(tl.life, 0, 1) * 0.8;
-      const tg = ctx.createLinearGradient(ax, ay, bx, by);
-      tg.addColorStop(0, T.c2);
-      tg.addColorStop(1, rgba(T.c1, 0.2));
-      ctx.fillStyle = tg;
-      ctx.beginPath();
-      ctx.moveTo(ax + nx * w, ay + ny * w);
-      ctx.quadraticCurveTo((ax + bx) / 2 + nx * w * 0.5, (ay + by) / 2 + ny * w * 0.5, bx, by);
-      ctx.quadraticCurveTo((ax + bx) / 2 - nx * w * 0.5, (ay + by) / 2 - ny * w * 0.5, ax - nx * w, ay - ny * w);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // 끊어진 방울
-    for (const p of this.drops) {
-      ctx.save();
-      ctx.globalAlpha = clamp(p.life, 0, 1) * 0.92;
-      const dg = ctx.createRadialGradient(p.x - p.r * 0.3, p.y - p.r * 0.35, 0, p.x, p.y, p.r);
-      dg.addColorStop(0, '#ffffff');
-      dg.addColorStop(0.6, T.c2);
-      dg.addColorStop(1, T.c3);
-      ctx.fillStyle = dg;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    if (this.snapFlash > 0.01 && this.tip) {
-      ctx.save();
-      ctx.globalAlpha = this.snapFlash * 0.4;
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(cx + this.tip.x, cy + this.tip.y, R * 0.14 * (1.5 - this.snapFlash), 0, TAU);
-      ctx.stroke();
-      ctx.restore();
-    }
+    this._drawDebris(ctx, T);
 
     /* v1.6.2 — 색 섞기 팔레트 (스테이지 아래 한 줄) */
     this._drawPalette(ctx);
@@ -1077,6 +1056,912 @@ export class Slime {
       this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
     }
   }
+
+  /* ══════════════════════════════════════════════════
+     v1.8.5 — 전체 화면 슬라임 무대
+     화면 가장자리까지 같은 재료(젤)로 채우는 표면 레이어를 한 번만 굽고,
+     매 프레임은 drawImage 1회 + 손가락 자리의 국소 변형만 그린다.
+     ══════════════════════════════════════════════════ */
+  _drawFullStage(ctx) {
+    const { R, w, h } = this;
+    if (R < 4 || !this.pts.length) return;
+    const T = this.mixVisual();
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    this._ensureSurface();
+    if (this.surf) ctx.drawImage(this.surf.canvas, 0, 0, w, h);
+
+    /* 섞은 색 — 표면 전체가 보조 색으로 물든다 */
+    if (this.mixColor && this.mixAmt > 0.01) {
+      const k = clamp(this.mixAmt, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = k * 0.40;
+      ctx.fillStyle = this.mixColor;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    this._drawBubbles(ctx, T);
+    this._drawMarbles(ctx, T);
+    this._drawMarks(ctx, T);
+    this._drawLivePull(ctx, T);
+    this._drawDebris(ctx, T);
+
+    /* 끊어진 자리의 번짐 — 전체 화면에서는 손끝 자리에 띄운다 */
+    if (this.snapFlash > 0.01) {
+      for (const d of this.pulls.values()) {
+        const fx = this.cx + d.x + d.pullX, fy = this.cy + d.y + d.pullY;
+        ctx.save();
+        ctx.globalAlpha = this.snapFlash * 0.34;
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(fx, fy, R * 0.22 * (1.5 - this.snapFlash), 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+        break;
+      }
+    }
+
+    this._drawPalette(ctx);
+
+    if (t0) {
+      const dt = performance.now() - t0;
+      this.drawMs = this.drawMs ? this.drawMs * 0.9 + dt * 0.1 : dt;
+    }
+  }
+
+  /** 화면 표면 레이어 — 테마·크기당 1회만 굽는다 */
+  _ensureSurface() {
+    const w = Math.round(this.w), h = Math.round(this.h);
+    if (!(w > 4) || !(h > 4)) return;
+    const key = `${ART.variant}|${this.theme}|${w}x${h}`;
+    if (key === this._surfKey && this.surf) return;
+    this._surfKey = key;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
+    const ss = clamp(dpr, 2, 2.6);
+    this.surf = this.surf || createLayer();
+    const g = resizeLayer(this.surf, w, h, ss);
+    this._paintSurface(g, w, h, ss);
+    if (t0) {
+      this.surfBuildMs = performance.now() - t0;
+      this.surfBuilds += 1;
+    }
+  }
+
+  _paintSurface(ctx, w, h, ss) {
+    const T = this.themeInfo;
+    const P = SLIME_STYLE[ART.variant] || SLIME_STYLE.B;
+    const m = Math.min(w, h);
+    const rnd = mulberry(9081 + this.theme * 71);
+    const deepShade = mix(T.deep, '#6d5378', 0.30);
+
+    /* ① 젤 바탕 — 위는 맑고 아래로 갈수록 진하다 */
+    const g = ctx.createLinearGradient(w * 0.18, 0, w * 0.62, h);
+    g.addColorStop(0, mix(T.c2, T.c1, 0.30));
+    g.addColorStop(0.22, T.c2);
+    g.addColorStop(0.52, T.c3);
+    g.addColorStop(0.78, mix(T.c3, T.deep, 0.42));
+    g.addColorStop(1, mix(T.c3, T.deep, 0.66));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    /* ② 재료가 고르지 않게 — 큰 색 얼룩 */
+    for (let i = 0; i < 7; i++) {
+      const x = w * (0.06 + rnd() * 0.88);
+      const y = h * (0.04 + rnd() * 0.94);
+      const rx = m * (0.24 + rnd() * 0.34);
+      const tint = i % 2 ? T.c2 : T.glow;
+      const a0 = 0.12 + rnd() * 0.10;
+      ellipseGrad(ctx, x, y, rx, rx * (0.70 + rnd() * 0.50), [
+        [0, withAlpha(tint, a0)],
+        [0.6, withAlpha(tint, a0 * 0.36)],
+        [1, withAlpha(tint, 0)],
+      ]);
+    }
+    // 바닥으로 가라앉은 젤의 무게
+    ellipseGrad(ctx, w * 0.5, h * 1.02, w * 0.74, h * 0.30, [
+      [0, withAlpha(deepShade, 0.20 * P.form)],
+      [0.55, withAlpha(deepShade, 0.10 * P.form)],
+      [1, withAlpha(deepShade, 0)],
+    ]);
+
+    /* ③ 키 라이트 — 왼쪽 위에서 스며드는 빛 */
+    ellipseGrad(ctx, w * 0.26, h * 0.10, Math.max(w, h) * 0.55, Math.max(w, h) * 0.42, [
+      [0, 'rgba(255,255,255,0.28)'],
+      [0.45, 'rgba(255,255,255,0.10)'],
+      [1, 'rgba(255,255,255,0)'],
+    ]);
+
+    /* ③-b 젖은 광택 띠 — 젤을 가로지르는 큰 반사 */
+    for (let i = 0; i < 4; i++) {
+      const x = w * (0.10 + rnd() * 0.86);
+      const y = h * (0.06 + rnd() * 0.86);
+      const rx = m * (0.22 + rnd() * 0.26);
+      const ry = rx * (0.16 + rnd() * 0.18);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.9 + rnd() * 1.2);
+      ellipseGrad(ctx, 0, 0, rx, ry, [
+        [0, `rgba(255,255,255,${0.16 + rnd() * 0.10})`],
+        [0.55, 'rgba(255,255,255,0.07)'],
+        [1, 'rgba(255,255,255,0)'],
+      ]);
+      ctx.restore();
+    }
+
+    /* ④ 재료 파츠 — 수박씨·큐브·진주·키위씨 … 를 화면 배율로 */
+    this._paintParts(ctx, w, h, T, rnd, m);
+
+    /* ⑤ 젤 속에 갇힌 기포 — 윗변에 반사가 맺히는 둥근 공기방울 */
+    for (let i = 0; i < 14; i++) {
+      const x = w * (0.03 + rnd() * 0.94);
+      const y = h * (0.03 + rnd() * 0.94);
+      const r = m * (0.008 + rnd() * 0.026);
+      const bg = ctx.createRadialGradient(x - r * 0.30, y - r * 0.35, r * 0.06, x, y, r);
+      bg.addColorStop(0, 'rgba(255,255,255,0.62)');
+      bg.addColorStop(0.58, withAlpha(T.glow, 0.20));
+      bg.addColorStop(1, withAlpha(T.deep, 0.06));
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+      // 위쪽만 남는 반사 호 — 종이 테두리처럼 보이지 않게
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+      ctx.lineWidth = Math.max(0.9, r * 0.10);
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.94, Math.PI * 1.05, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.strokeStyle = withAlpha(T.deep, 0.10);
+      ctx.lineWidth = Math.max(0.9, r * 0.10);
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.94, Math.PI * 0.12, Math.PI * 0.82);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // 잔 기포 — 작고 촘촘하게 박힌 알갱이
+    for (let i = 0; i < 30; i++) {
+      const x = w * (0.02 + rnd() * 0.96);
+      const y = h * (0.02 + rnd() * 0.96);
+      const r = m * (0.0025 + rnd() * 0.0055);
+      ctx.save();
+      ctx.globalAlpha = 0.30 + rnd() * 0.34;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /* ⑥ 긁힌·늘어난 결 — 젖은 표면을 가로지르는 흰 실 */
+    this._paintStreaks(ctx, w, h, m, rnd, P);
+
+    /* ⑦ 미세 그레인 */
+    const tile = grainTile({ size: 160, cell: clamp(Math.round(ss * 1.4), 2, 8), seed: 141 + this.theme * 7 });
+    grainOver(ctx, tile, clamp(P.grain * 0.8, 0.03, 0.09), 'overlay');
+
+    /* ⑧ 가장자리 비네트 — 아주 옅게 (모서리도 재료색을 유지한다) */
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.46, Math.min(w, h) * 0.46,
+      w * 0.5, h * 0.46, Math.hypot(w, h) * 0.62);
+    vig.addColorStop(0, withAlpha(deepShade, 0));
+    vig.addColorStop(1, withAlpha(deepShade, 0.10));
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  /** 디자인별 재료 파츠를 화면 좌표에 뿌린다 */
+  _paintParts(ctx, w, h, T, rnd, m) {
+    const kind = T.deco || '';
+    const spot = () => ({
+      x: -w * 0.04 + rnd() * (w * 1.08),
+      y: -h * 0.03 + rnd() * (h * 1.06),
+    });
+
+    const seed = (x, y, s) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rnd() * TAU);
+      ctx.fillStyle = 'rgba(56,38,46,0.66)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s, s * 0.55, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.22, -s * 0.18, s * 0.30, s * 0.16, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const cube = (x, y, sz) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rnd() * 1.2 - 0.6);
+      const cg = ctx.createLinearGradient(-sz, -sz, sz, sz);
+      cg.addColorStop(0, 'rgba(255,220,228,0.95)');
+      cg.addColorStop(0.42, 'rgba(255,124,150,0.92)');
+      cg.addColorStop(1, 'rgba(202,44,80,0.94)');
+      // 젤리 큐브 아래로 번지는 그늘
+      const sh = ctx.createRadialGradient(0, sz * 0.55, sz * 0.1, 0, sz * 0.55, sz * 1.35);
+      sh.addColorStop(0, 'rgba(176,44,74,0.26)');
+      sh.addColorStop(1, 'rgba(176,44,74,0)');
+      ctx.fillStyle = sh;
+      ctx.beginPath();
+      ctx.ellipse(0, sz * 0.52, sz * 1.25, sz * 0.7, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = cg;
+      const rr = sz * 0.30;
+      roundRect(ctx, -sz, -sz, sz * 2, sz * 2, rr);
+      ctx.fill();
+      // 윗면 — 빛을 받아 밝은 젤리 면
+      ctx.fillStyle = 'rgba(255,236,240,0.34)';
+      roundRect(ctx, -sz * 0.86, -sz * 0.88, sz * 1.72, sz * 0.72, rr * 0.8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+      ctx.lineWidth = Math.max(0.8, sz * 0.07);
+      roundRect(ctx, -sz, -sz, sz * 2, sz * 2, rr);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.62)';
+      ctx.beginPath();
+      ctx.ellipse(-sz * 0.36, -sz * 0.46, sz * 0.34, sz * 0.14, -0.5, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const pearl = (x, y, r, tint) => {
+      const pg = ctx.createRadialGradient(x - r * 0.34, y - r * 0.38, r * 0.06, x, y, r * 1.05);
+      pg.addColorStop(0, '#ffffff');
+      pg.addColorStop(0.45, tint);
+      pg.addColorStop(0.82, '#e9ddf0');
+      pg.addColorStop(1, 'rgba(198,178,214,0.88)');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = Math.max(0.8, r * 0.16);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath();
+      ctx.arc(x - r * 0.30, y - r * 0.34, r * 0.22, 0, TAU);
+      ctx.fill();
+    };
+
+    const sparkle = (x, y, s) => {
+      ctx.save();
+      ctx.globalAlpha = 0.30 + rnd() * 0.34;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1, s * 0.22);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - s, y); ctx.lineTo(x + s, y);
+      ctx.moveTo(x, y - s); ctx.lineTo(x, y + s);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    if (kind === 'seeds') {
+      /* 수박 — 검은 씨앗과 빨간 젤리 큐브가 표면에 박혀 있다 */
+      for (let i = 0; i < 26; i++) {
+        const p = spot();
+        seed(p.x, p.y, m * (0.020 + rnd() * 0.012));
+      }
+      for (let i = 0; i < 11; i++) {
+        const p = spot();
+        cube(p.x, p.y, m * (0.036 + rnd() * 0.024));
+      }
+      for (let i = 0; i < 18; i++) {
+        const p = spot();
+        sparkle(p.x, p.y, m * (0.006 + rnd() * 0.008));
+      }
+      return;
+    }
+
+    if (kind === 'kiwi') {
+      /* 키위 — 단면 슬라이스 두세 장 + 씨앗 + 방사 결 */
+      const slice = (sx, sy, sr) => {
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(rnd() * TAU);
+        const sg = ctx.createRadialGradient(0, 0, sr * 0.1, 0, 0, sr);
+        sg.addColorStop(0, 'rgba(255,255,255,0.92)');
+        sg.addColorStop(0.32, 'rgba(214,244,140,0.94)');
+        sg.addColorStop(0.74, 'rgba(140,203,74,0.94)');
+        sg.addColorStop(1, 'rgba(98,162,46,0.94)');
+        ctx.beginPath();
+        ctx.arc(0, 0, sr, 0, TAU);
+        ctx.fillStyle = sg;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+        ctx.lineWidth = Math.max(1.2, sr * 0.05);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.30)';
+        ctx.lineWidth = Math.max(1, sr * 0.018);
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * TAU;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * sr * 0.26, Math.sin(a) * sr * 0.26);
+          ctx.lineTo(Math.cos(a) * sr * 0.94, Math.sin(a) * sr * 0.94);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(52,48,26,0.85)';
+        for (let i = 0; i < 14; i++) {
+          const a = (i / 14) * TAU;
+          ctx.beginPath();
+          ctx.ellipse(Math.cos(a) * sr * 0.54, Math.sin(a) * sr * 0.54,
+            sr * 0.045, sr * 0.075, a, 0, TAU);
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(0, 0, sr * 0.22, 0, TAU);
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.fill();
+        ctx.restore();
+      };
+      for (let i = 0; i < 3; i++) {
+        const p = spot();
+        slice(p.x, p.y, m * (0.075 + rnd() * 0.045));
+      }
+      for (let i = 0; i < 22; i++) {
+        const p = spot();
+        seed(p.x, p.y, m * (0.010 + rnd() * 0.008));
+      }
+      return;
+    }
+
+    if (kind === 'rainbow') {
+      /* 무지개 — 화면을 대각으로 가로지르는 파스텔 띠 */
+      const cols = ['#ffc2d8', '#ffdcc4', '#ffeeb0', '#cdf0c6', '#bfe2ff', '#d9ccfb'];
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate(-0.72);
+      const span = Math.hypot(w, h);
+      const bw = span * 0.20;
+      for (let i = 0; i < cols.length; i++) {
+        ctx.globalAlpha = 0.34;
+        ctx.fillStyle = cols[i];
+        const y = -span * 0.75 + i * bw;
+        ctx.fillRect(-span, y, span * 2, bw * 1.02);
+      }
+      ctx.restore();
+      for (let i = 0; i < 8; i++) {
+        const p = spot();
+        sparkle(p.x, p.y, m * (0.008 + rnd() * 0.010));
+      }
+      return;
+    }
+
+    if (kind === 'ocean') {
+      /* 바다 — 잔 물결과 기포 고리 */
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        const y = h * (0.08 + i * 0.16);
+        ctx.globalAlpha = 0.20 + (i % 2) * 0.08;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1.4, m * 0.008);
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.05, y);
+        for (let x = -w * 0.05; x <= w * 1.05; x += w / 20) {
+          ctx.lineTo(x, y + Math.sin((x / (w * 0.26)) * TAU + i * 0.9) * m * 0.012);
+        }
+        ctx.stroke();
+      }
+      for (let i = 0; i < 16; i++) {
+        const p = spot();
+        const r = m * (0.010 + rnd() * 0.020);
+        ctx.globalAlpha = 0.30;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (kind === 'butter') {
+      /* 버터 — 크림 소용돌이 */
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        const p = spot();
+        const r = m * (0.10 + rnd() * 0.14);
+        ctx.globalAlpha = 0.24;
+        ctx.strokeStyle = '#fffdf2';
+        ctx.lineWidth = Math.max(2, m * 0.016);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0.3 + i, Math.PI * 1.4 + i);
+        ctx.stroke();
+        ctx.globalAlpha = 0.10;
+        ctx.strokeStyle = '#e2b978';
+        ctx.lineWidth = Math.max(1.2, m * 0.008);
+        ctx.beginPath();
+        ctx.arc(p.x + r * 0.18, p.y + r * 0.14, r * 0.72, 0.5, Math.PI * 1.7);
+        ctx.stroke();
+      }
+      ctx.restore();
+      for (let i = 0; i < 24; i++) {
+        const p = spot();
+        ctx.save();
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = '#fffdf6';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, m * (0.003 + rnd() * 0.005), 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (kind === 'clouds') {
+      const puff = (x, y, r, a) => {
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = '#ffffff';
+        for (const [ox, oy, k] of [[-0.55, 0.10, 0.55], [-0.10, -0.18, 0.72], [0.34, 0.02, 0.60], [0.66, 0.18, 0.42]]) {
+          ctx.beginPath();
+          ctx.ellipse(x + ox * r, y + oy * r, r * k, r * k * 0.76, 0, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      };
+      for (let i = 0; i < 7; i++) {
+        const p = spot();
+        puff(p.x, p.y, m * (0.16 + rnd() * 0.16), 0.34 + rnd() * 0.22);
+      }
+      return;
+    }
+
+    if (kind === 'crystals') {
+      /* 샤베트 — 고운 설탕 결정 */
+      for (let i = 0; i < 150; i++) {
+        const p = spot();
+        ctx.save();
+        ctx.globalAlpha = 0.18 + rnd() * 0.34;
+        ctx.fillStyle = rnd() > 0.72 ? '#ffe3d4' : '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, m * (0.002 + rnd() * 0.005), 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+      for (let i = 0; i < 14; i++) {
+        const p = spot();
+        sparkle(p.x, p.y, m * (0.006 + rnd() * 0.010));
+      }
+      return;
+    }
+
+    if (kind === 'pearls') {
+      /* 진주 크런치 — 무지갯빛 구슬이 표면에 박혀 있다 */
+      const tints = ['#ffd9ea', '#e2d6ff', '#f7c8dd', '#d8ccff', '#ffe6f2', '#ffffff'];
+      for (let i = 0; i < 54; i++) {
+        const p = spot();
+        pearl(p.x, p.y, m * (0.010 + rnd() * 0.014), tints[i % tints.length]);
+      }
+      return;
+    }
+
+    if (kind === 'wax') {
+      /* 왁뿌 — 반투명 납결과 잔 균열, 파스텔 구슬 */
+      ctx.save();
+      ctx.globalAlpha = 0.26;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 8; i++) {
+        const y0 = -h * 0.05 + rnd() * h * 1.1;
+        ctx.lineWidth = m * (0.014 + rnd() * 0.020);
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.1, y0);
+        ctx.bezierCurveTo(w * 0.3, y0 - m * 0.09, w * 0.6, y0 + m * 0.08, w * 1.1, y0 - m * 0.03);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.22;
+      ctx.strokeStyle = 'rgba(126,196,178,0.9)';
+      ctx.lineWidth = Math.max(1, m * 0.004);
+      for (let i = 0; i < 14; i++) {
+        const p = spot();
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + m * (0.04 + rnd() * 0.06), p.y + (rnd() - 0.5) * m * 0.05);
+        ctx.lineTo(p.x + m * (0.09 + rnd() * 0.07), p.y + (rnd() - 0.5) * m * 0.09);
+        ctx.stroke();
+      }
+      ctx.restore();
+      const beads = ['#cfe6ff', '#fff0c4', '#ffd9e6', '#d9f0e2'];
+      for (let i = 0; i < 5; i++) {
+        const p = spot();
+        pearl(p.x, p.y, m * (0.020 + rnd() * 0.014), beads[i % beads.length]);
+      }
+      return;
+    }
+
+    /* 이름 없는 색 슬라임 — 고운 알갱이와 작은 광택 */
+    for (let i = 0; i < 26; i++) {
+      const p = spot();
+      ctx.save();
+      ctx.globalAlpha = 0.14 + rnd() * 0.20;
+      ctx.fillStyle = rnd() > 0.6 ? withAlpha(T.glow, 0.9) : 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, m * (0.003 + rnd() * 0.008), 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /** 젖은 표면을 가로지르는 흰 결 — 레퍼런스의 긁힘·늘어난 자국 */
+  _paintStreaks(ctx, w, h, m, rnd, P) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 16; i++) {
+      const x0 = -w * 0.12 + rnd() * w * 1.2;
+      const y0 = -h * 0.10 + rnd() * h * 1.2;
+      const len = m * (0.10 + rnd() * 0.28);
+      const ang = -0.9 + rnd() * 1.8;
+      const bend = (rnd() - 0.5) * len * 0.9;
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const nx = -uy, ny = ux;
+      ctx.globalAlpha = clamp((0.07 + rnd() * 0.15) * (0.55 + P.wet * 0.7), 0, 0.36);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.4, m * (0.004 + rnd() * 0.012));
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(x0 + ux * len * 0.5 + nx * bend, y0 + uy * len * 0.5 + ny * bend,
+        x0 + ux * len, y0 + uy * len);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 7; i++) {
+      const x0 = rnd() * w;
+      const y0 = rnd() * h;
+      const len = m * (0.05 + rnd() * 0.14);
+      const ang = -1.2 + rnd() * 2.4;
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      ctx.globalAlpha = 0.28 + rnd() * 0.22;
+      ctx.lineWidth = Math.max(1, m * 0.0032);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(x0 + ux * len * 0.6 - uy * len * 0.18, y0 + uy * len * 0.6 + ux * len * 0.18,
+        x0 + ux * len, y0 + uy * len);
+      ctx.stroke();
+    }
+    ctx.restore();
+    for (let i = 0; i < 5; i++) {
+      const x = w * rnd(), y = h * rnd(), r = m * (0.05 + rnd() * 0.09);
+      ellipseGrad(ctx, x, y, r, r * 0.7, [
+        [0, 'rgba(255,255,255,0.16)'],
+        [1, 'rgba(255,255,255,0)'],
+      ]);
+    }
+  }
+
+  /** 손이 남긴 자국 — 오목한 자리와 끌린 결 */
+  _drawMarks(ctx, T) {
+    const deep = mix(T.deep, '#5d4a68', 0.35);
+    for (const mk of this.marks) {
+      const a = clamp(mk.life, 0, 1) * (mk.a || 0.5);
+      if (a <= 0.01) continue;
+      if (mk.kind === 'dent') {
+        const r = mk.r * (1 + (1 - mk.life) * 0.22);
+        const g = ctx.createRadialGradient(mk.x - r * 0.22, mk.y - r * 0.28, r * 0.05, mk.x, mk.y, r);
+        g.addColorStop(0, withAlpha(deep, 0.26 * a));
+        g.addColorStop(0.50, withAlpha(deep, 0.15 * a));
+        g.addColorStop(1, withAlpha(deep, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(mk.x, mk.y, r, 0, TAU);
+        ctx.fill();
+        ellipseGrad(ctx, mk.x, mk.y + r * 0.42, r * 0.72, r * 0.20, [
+          [0, withAlpha(T.glow, 0.28 * a)],
+          [0.55, withAlpha(T.glow, 0.10 * a)],
+          [1, withAlpha(T.glow, 0)],
+        ]);
+        continue;
+      }
+      /* streak — 끌린 자리의 젖은 결: 파인 홈 + 밝은 실 */
+      const dx = mk.x1 - mk.x0, dy = mk.y1 - mk.y0;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      const mxp = (mk.x0 + mk.x1) / 2 + nx * mk.bend;
+      const myp = (mk.y0 + mk.y1) / 2 + ny * mk.bend;
+      ctx.save();
+      ctx.lineCap = 'round';
+      // 파인 홈
+      ctx.strokeStyle = withAlpha(deep, 0.20 * a);
+      ctx.lineWidth = Math.max(2.2, mk.w * 1.05);
+      ctx.beginPath();
+      ctx.moveTo(mk.x0, mk.y0);
+      ctx.quadraticCurveTo(mxp, myp, mk.x1, mk.y1);
+      ctx.stroke();
+      // 홈 안의 젖은 반사
+      ctx.strokeStyle = `rgba(255,255,255,${clamp(0.52 * a, 0, 1)})`;
+      ctx.lineWidth = Math.max(1.2, mk.w * (0.34 + 0.30 * mk.life));
+      ctx.beginPath();
+      ctx.moveTo(mk.x0 - nx * mk.w * 0.14, mk.y0 - ny * mk.w * 0.14);
+      ctx.quadraticCurveTo(mxp - nx * mk.w * 0.14, myp - ny * mk.w * 0.14,
+        mk.x1 - nx * mk.w * 0.14, mk.y1 - ny * mk.w * 0.14);
+      ctx.stroke();
+      // 홈 아래 살이 밀려 올라온 밝은 턱
+      ctx.strokeStyle = withAlpha(T.glow, 0.30 * a);
+      ctx.lineWidth = Math.max(1.4, mk.w * 0.42);
+      ctx.beginPath();
+      ctx.moveTo(mk.x0 + nx * mk.w * 0.55, mk.y0 + ny * mk.w * 0.55);
+      ctx.quadraticCurveTo(mxp + nx * mk.w * 0.55, myp + ny * mk.w * 0.55,
+        mk.x1 + nx * mk.w * 0.55, mk.y1 + ny * mk.w * 0.55);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** 지금 손가락 아래의 변형 — 눌린 오목한 자리와 손끝을 따라 늘어난 젤 */
+  _drawLivePull(ctx, T) {
+    const { cx, cy, R } = this;
+    const deep = mix(T.deep, '#5d4a68', 0.35);
+    for (const d of this.pulls.values()) {
+      if (d.broken) continue;
+      const dep = clamp(d.depth, 0, 1.2);
+      /* 화면 전체에서는 손끝 자체가 당김의 끝이다 — 물리(경계)와 별개로 손끝까지 그린다 */
+      let vx = (d.gx != null ? d.gx : d.x) - d.x;
+      let vy = (d.gy != null ? d.gy : d.y) - d.y;
+      const vl = Math.hypot(vx, vy);
+      const cap = R * 2.2;
+      if (vl > cap) { vx = (vx / vl) * cap; vy = (vy / vl) * cap; }
+      const pl = Math.hypot(vx, vy);
+      const k = clamp(pl / (R * 1.15), 0, 1);
+      const ax = cx + d.x, ay = cy + d.y;
+      const fx = ax + vx, fy = ay + vy;
+
+      /* 눌림 — 손가락이 파고든 오목한 자리 */
+      if (dep > 0.06) {
+        const press = dep * (1 - k * 0.65);
+        const r0 = R * 0.46;
+        const g = ctx.createRadialGradient(ax - r0 * 0.24, ay - r0 * 0.30, r0 * 0.04, ax, ay, r0);
+        g.addColorStop(0, withAlpha(deep, 0.46 * press));
+        g.addColorStop(0.36, withAlpha(deep, 0.30 * press));
+        g.addColorStop(0.68, withAlpha(deep, 0.11 * press));
+        g.addColorStop(1, withAlpha(deep, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(ax, ay, r0, 0, TAU);
+        ctx.fill();
+        // 오목한 자리 안쪽의 진한 바닥
+        ellipseGrad(ctx, ax + r0 * 0.04, ay + r0 * 0.10, r0 * 0.48, r0 * 0.36, [
+          [0, withAlpha(deep, 0.34 * press)],
+          [0.7, withAlpha(deep, 0.10 * press)],
+          [1, withAlpha(deep, 0)],
+        ]);
+        // 빛을 받는 반대쪽 벽 — 오목한 자리 위쪽의 밝은 호
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.24 * press).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.4, r0 * 0.07);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(ax, ay, r0 * 0.78, Math.PI * 1.16, Math.PI * 1.82);
+        ctx.stroke();
+        ctx.restore();
+        // 살이 밀려나온 턱 — 오목한 자리 아래의 밝은 테
+        ellipseGrad(ctx, ax + r0 * 0.06, ay + r0 * 0.52, r0 * 0.80, r0 * 0.26, [
+          [0, withAlpha(T.glow, 0.50 * press)],
+          [0.6, withAlpha(T.glow, 0.18 * press)],
+          [1, withAlpha(T.glow, 0)],
+        ]);
+        // 손끝 반사
+        ctx.save();
+        ctx.globalAlpha = 0.40 * press;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(ax - r0 * 0.18, ay - r0 * 0.24, r0 * 0.16, r0 * 0.10, -0.6, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      /* 당김 — 표면이 손끝을 따라 늘어난다 */
+      if (pl > R * 0.08) {
+        const ux = vx / pl, uy = vy / pl;
+        const nx = -uy, ny = ux;
+        const wide = R * (0.34 - 0.14 * Math.min(1, pl / (R * 1.6)));
+        const thin = clamp((pl / R - 1.5) / 0.7, 0, 1);
+        const mx = (ax + fx) / 2, my = (ay + fy) / 2;
+        ctx.save();
+        ctx.lineCap = 'round';
+        // ① 바깥 그늘 — 늘어난 젤의 테두리
+        ctx.strokeStyle = withAlpha(deep, 0.16 + 0.20 * k);
+        ctx.lineWidth = wide * 1.18;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(mx + nx * wide * 0.22, my + ny * wide * 0.22, fx, fy);
+        ctx.stroke();
+        // ② 늘어난 젤 몸통 — 손끝으로 갈수록 맑게
+        const gg = ctx.createLinearGradient(ax, ay, fx, fy);
+        gg.addColorStop(0, withAlpha(T.c2, 0.46 + 0.24 * k));
+        gg.addColorStop(0.42, withAlpha(T.glow, 0.50 + 0.26 * k));
+        gg.addColorStop(1, withAlpha(T.c1, 0.34 + 0.30 * k));
+        ctx.strokeStyle = gg;
+        ctx.lineWidth = wide;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(mx + nx * wide * 0.22, my + ny * wide * 0.22, fx, fy);
+        ctx.stroke();
+        // ③ 젖은 심 — 가운데를 흐르는 밝은 반사
+        ctx.strokeStyle = `rgba(255,255,255,${clamp(0.42 + 0.34 * k, 0, 0.92)})`;
+        ctx.lineWidth = wide * (0.30 - 0.12 * thin);
+        ctx.beginPath();
+        ctx.moveTo(ax - nx * wide * 0.10, ay - ny * wide * 0.10);
+        ctx.quadraticCurveTo(mx - nx * wide * 0.16, my - ny * wide * 0.16,
+          fx - nx * wide * 0.04, fy - ny * wide * 0.04);
+        ctx.stroke();
+        // ④ 가는 실 두 가닥 — 늘어난 결
+        ctx.strokeStyle = `rgba(255,255,255,${clamp(0.20 + 0.42 * k, 0, 0.78)})`;
+        ctx.lineWidth = Math.max(1, R * 0.014 * (1 - thin * 0.45));
+        for (const sgn of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(ax + nx * wide * 0.22 * sgn, ay + ny * wide * 0.22 * sgn);
+          ctx.quadraticCurveTo(mx + nx * wide * 0.26 * sgn, my + ny * wide * 0.26 * sgn,
+            fx + nx * wide * 0.08 * sgn, fy + ny * wide * 0.08 * sgn);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 목이 조여드는 주름
+        const base = Math.atan2(uy, ux);
+        ctx.save();
+        for (let i = -1; i <= 1; i++) {
+          const rr = R * (0.46 + i * 0.10);
+          ctx.strokeStyle = i === 0 ? `rgba(255,255,255,${0.20 * k})` : withAlpha(deep, 0.14 * k);
+          ctx.lineWidth = Math.max(1, R * 0.016);
+          ctx.beginPath();
+          ctx.arc(ax, ay, rr, base - 0.75 - i * 0.08, base + 0.75 - i * 0.08);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 손끝에 맺힌 방울
+        if (pl > R * 0.35) {
+          const r = Math.max(2.4, R * (0.17 - 0.11 * thin));
+          const dg = ctx.createRadialGradient(fx - r * 0.32, fy - r * 0.36, r * 0.08, fx, fy, r);
+          dg.addColorStop(0, 'rgba(255,255,255,0.96)');
+          dg.addColorStop(0.55, T.c2);
+          dg.addColorStop(1, T.c3);
+          ctx.save();
+          ctx.globalAlpha = clamp(0.40 + k * 0.56, 0, 0.96);
+          ctx.fillStyle = dg;
+          ctx.beginPath();
+          ctx.arc(fx, fy, r, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  /* ── v1.8.5 공용 그리기 조각 (일반 무대·전체 화면 공용) ────────── */
+  _drawBubbles(ctx, T) {
+    const { cx, cy, R } = this;
+    if (!this.bubbles.length) return;
+      // 내부 기포 — 반투명한 몸속에 떠 있는 공기 (변형을 따라 흐른다)
+      for (const b of this.bubbles) {
+        const bx = cx + b.px;
+        const by = cy + b.py;
+        const br = b.r * R;
+        const rx = br * b.sx;
+        const ry = br * b.sy;
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(b.ang);
+        const bg = ctx.createRadialGradient(-rx * 0.3, -ry * 0.35, Math.min(rx, ry) * 0.1, 0, 0, Math.max(rx, ry));
+        bg.addColorStop(0, 'rgba(255,255,255,0.85)');
+        bg.addColorStop(0.65, rgba(T.glow, 0.35));
+        bg.addColorStop(1, rgba(T.deep, 0.10));
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.beginPath();
+        ctx.ellipse(-rx * 0.32, -ry * 0.34, Math.max(0.8, rx * 0.24), Math.max(0.8, ry * 0.24), 0, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+}
+
+  _drawMarbles(ctx, T) {
+    const { cx, cy } = this;
+    if (!this.mixColor || !this.marbles.length) return;
+      /* v1.6.2 — 마블링: 반죽한 자리에 보조 색이 소용돌이로 섞여 든다.
+         주무를수록(mixAmt↑) 얼룩의 진하기가 옅어지고 몸통 전체 색이 섞인 색으로 간다. */
+      if (this.mixColor && this.marbles.length) {
+        const fade = 1 - clamp(this.mixAmt, 0, 1) * 0.82;
+        for (const mb of this.marbles) {
+          const mx = cx + mb.x;
+          const my = cy + mb.y;
+          const rr = mb.r * (1 + Math.sin(this.t * 1.6 + mb.born) * 0.03);
+          ctx.save();
+          ctx.translate(mx, my);
+          ctx.rotate(mb.ang + this.t * mb.spin * 0.35);
+          // 소용돌이 — 두 갈래 나선
+          for (let k = 0; k < 2; k++) {
+            ctx.beginPath();
+            ctx.globalAlpha = (0.5 * fade) / (k + 1);
+            ctx.strokeStyle = this.mixColor;
+            ctx.lineWidth = Math.max(2, rr * 0.42);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(0, 0, rr * (0.30 + 0.38 * k), k ? 0.4 : 2.2, k ? 4.0 : 5.6);
+            ctx.stroke();
+          }
+          // 얼룩 중심
+          const g2 = ctx.createRadialGradient(0, 0, rr * 0.05, 0, 0, rr);
+          g2.addColorStop(0, withAlpha(this.mixColor, 0.55 * fade));
+          g2.addColorStop(0.62, withAlpha(this.mixColor, 0.24 * fade));
+          g2.addColorStop(1, withAlpha(this.mixColor, 0));
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = g2;
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+      }
+}
+
+  _drawDebris(ctx, T) {
+    const { cx, cy, R } = this;
+      // 끊긴 자리 — 짧게 줄어드는 실오라기
+      for (const tl of this.tails) {
+        if (tl.life <= 0) continue;
+        const ax = cx + tl.x, ay = cy + tl.y;
+        const bx = ax - tl.ux * tl.len, by = ay - tl.uy * tl.len;
+        const nx = -tl.uy, ny = tl.ux;
+        const w = Math.max(1.2, R * 0.05 * tl.life);
+        ctx.save();
+        ctx.globalAlpha = clamp(tl.life, 0, 1) * 0.8;
+        const tg = ctx.createLinearGradient(ax, ay, bx, by);
+        tg.addColorStop(0, T.c2);
+        tg.addColorStop(1, rgba(T.c1, 0.2));
+        ctx.fillStyle = tg;
+        ctx.beginPath();
+        ctx.moveTo(ax + nx * w, ay + ny * w);
+        ctx.quadraticCurveTo((ax + bx) / 2 + nx * w * 0.5, (ay + by) / 2 + ny * w * 0.5, bx, by);
+        ctx.quadraticCurveTo((ax + bx) / 2 - nx * w * 0.5, (ay + by) / 2 - ny * w * 0.5, ax - nx * w, ay - ny * w);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 끊어진 방울
+      for (const p of this.drops) {
+        ctx.save();
+        ctx.globalAlpha = clamp(p.life, 0, 1) * 0.92;
+        const dg = ctx.createRadialGradient(p.x - p.r * 0.3, p.y - p.r * 0.35, 0, p.x, p.y, p.r);
+        dg.addColorStop(0, '#ffffff');
+        dg.addColorStop(0.6, T.c2);
+        dg.addColorStop(1, T.c3);
+        ctx.fillStyle = dg;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (this.snapFlash > 0.01 && this.tip) {
+        ctx.save();
+        ctx.globalAlpha = this.snapFlash * 0.4;
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx + this.tip.x, cy + this.tip.y, R * 0.14 * (1.5 - this.snapFlash), 0, TAU);
+        ctx.stroke();
+        ctx.restore();
+      }
+}
 
   /* ── v1.6.2 색 섞기 팔레트 ───────────────────────── */
   _drawPalette(ctx) {
@@ -1752,8 +2637,43 @@ export class Slime {
     ctx.restore();
   }
 
+  /** 표면 레이어 가장자리 픽셀 — 전체 화면 채움 검증용 (모서리4 + 변4) */
+  _surfaceCorners() {
+    if (!this.surf || !this.surf.canvas.width) return null;
+    const c = this.surf.canvas;
+    const g = this.surf.ctx;
+    const W = c.width, H = c.height;
+    const pts = [[7, 7], [W - 8, 7], [7, H - 8], [W - 8, H - 8],
+      [W >> 1, 7], [W >> 1, H - 8], [7, H >> 1], [W - 8, H >> 1]];
+    const out = [];
+    for (const [x, y] of pts) {
+      const d = g.getImageData(x, y, 1, 1).data;
+      out.push([d[0], d[1], d[2], d[3]]);
+    }
+    return out;
+  }
+
+  /** 표면 한가운데 픽셀 — 가장자리와 같은 재료인지 견줄 때 쓴다 */
+  _surfaceCenter() {
+    if (!this.surf || !this.surf.canvas.width) return null;
+    const c = this.surf.canvas;
+    const d = this.surf.ctx.getImageData(c.width >> 1, c.height >> 1, 1, 1).data;
+    return [d[0], d[1], d[2], d[3]];
+  }
+
   /* 렌더 계측 (진단용) */
   artPerf() {
+    if (this.full) {
+      return {
+        variant: ART.get(), theme: this.themeInfo.id, full: true,
+        canvas: [Math.round(this.w), Math.round(this.h)],
+        R: Math.round(this.R),
+        surface: this.surf ? [Math.round(this.surf.w), Math.round(this.surf.h)] : null,
+        surfaceBuilds: this.surfBuilds,
+        surfaceBuildMs: Math.round(this.surfBuildMs * 100) / 100,
+        drawMs: Math.round(this.drawMs * 100) / 100,
+      };
+    }
     return {
       variant: ART.get(),
       theme: this.themeInfo.id,
@@ -1792,6 +2712,18 @@ export class Slime {
       clipped: !!this.clipped,
       presses: this.pressCount,
       R: Math.round(this.R),
+      /* v1.8.5 — 전체 화면 슬라임 무대 */
+      full: this.full,
+      insets: [this.insetTop, this.insetBottom],
+      marks: this.marks.length,
+      marksKind: this.marks.reduce((o, mk) => { o[mk.kind] = (o[mk.kind] || 0) + 1; return o; }, {}),
+      surface: this.surf ? {
+        w: Math.round(this.surf.w), h: Math.round(this.surf.h),
+        px: [this.surf.canvas.width, this.surf.canvas.height],
+        builds: this.surfBuilds, buildMs: Math.round(this.surfBuildMs * 100) / 100,
+      } : null,
+      corners: this._surfaceCorners(),
+      center: this._surfaceCenter(),
       /* v1.6.2 — 색 섞기 */
       mix: {
         sel: this.mixSel, color: this.mixColor,
@@ -1802,6 +2734,7 @@ export class Slime {
       list: [...this.pulls.values()].map((p) => ({
         held: p.held, broken: p.broken, depth: +p.depth.toFixed(3), dv: +p.dv.toFixed(2),
         pl: +Math.hypot(p.pullX, p.pullY).toFixed(2), pv: +Math.hypot(p.pvx, p.pvy).toFixed(2),
+        at: [Math.round(p.x), Math.round(p.y)], finger: [Math.round(p.gx), Math.round(p.gy)],
       })),
     };
   }
