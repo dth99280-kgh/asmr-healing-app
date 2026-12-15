@@ -382,15 +382,15 @@ export class SandCarve {
       const off = (i / 6 - 0.5) * w * 0.86;
       g.save();
       g.translate(0, off);
-      g.strokeStyle = i % 2 ? 'rgba(255,255,255,.42)' : 'rgba(178,140,214,.20)';
+      g.strokeStyle = i % 2 ? 'rgba(255,255,255,.32)' : 'rgba(172,132,212,.16)';
       g.lineWidth = Math.max(0.7, w * 0.06);
       path();
       g.stroke();
       g.restore();
     }
     g.save();
-    g.translate(0, w * 0.30);
-    g.strokeStyle = 'rgba(132,88,172,.26)';
+    g.translate(0, w * 0.32);
+    g.strokeStyle = 'rgba(132,88,172,.20)';
     g.lineWidth = Math.max(1, w * 0.14);
     path();
     g.stroke();

@@ -233,17 +233,16 @@ export class Foil {
     g.beginPath();
     g.ellipse(cx, cy, R * (0.9 + Math.random() * 0.2), R * (0.84 + Math.random() * 0.2), rand(0, TAU), 0, TAU);
     g.fill();
-    // 반짝 rim — 빛을 받는 위쪽 테
+    // 오목한 자리 — 위쪽 안쪽 벽은 그늘, 아래쪽 벽은 빛을 받아 밝다
+    g.strokeStyle = 'rgba(112,126,154,.50)';
+    g.lineWidth = Math.max(1.2, R * 0.18);
+    g.beginPath();
+    g.arc(cx, cy + R * 0.08, R * 0.84, Math.PI * 1.04, Math.PI * 1.96);
+    g.stroke();
     g.strokeStyle = 'rgba(255,255,255,1)';
     g.lineWidth = Math.max(1.4, R * 0.20);
     g.beginPath();
-    g.arc(cx, cy + R * 0.06, R * 0.86, Math.PI * 1.06, Math.PI * 1.94);
-    g.stroke();
-    // 아래 그늘 테
-    g.strokeStyle = 'rgba(104,118,146,.42)';
-    g.lineWidth = Math.max(0.8, R * 0.12);
-    g.beginPath();
-    g.arc(cx, cy - R * 0.02, R * 0.88, Math.PI * 0.10, Math.PI * 0.90);
+    g.arc(cx, cy - R * 0.06, R * 0.86, Math.PI * 0.08, Math.PI * 0.92);
     g.stroke();
     // 주름 — 눌린 자리에서 뻗는 접힌 선
     const lines = 3 + ((Math.random() * 3) | 0);

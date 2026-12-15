@@ -2017,7 +2017,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:2px solid #ffb
   margin:0 2px 2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;
   font-size:13px;font-weight:900;letter-spacing:-.04em;color:#4b4258;
 }
-.extra-head .extra-title{display:inline-flex;align-items:baseline;gap:2px}
+.extra-head .extra-title{display:inline;white-space:nowrap}
 .extra-head b{color:#b4569b;font-weight:900}
 .extra-head small{margin-left:auto}
 .extra-head small{margin-left:auto;font-size:9.5px;font-weight:800;color:var(--ink-soft);letter-spacing:-.01em}
