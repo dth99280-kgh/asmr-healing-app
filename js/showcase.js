@@ -10,7 +10,8 @@ export const HOT_TOY_IDS = ['squishy', 'popit'];
    v1.5.0 2단계에서 늘어난 대표 디자인을 앞세운다. */
 export const NEW_DESIGNS = {
   wax: ['donut', 'tanghulu', 'egg'],
-  keycap: ['fishbread', 'tomato', 'piano'],
+  /* v1.8.4 — 레퍼런스에만 있던 4종(푸딩·구운 빵·붕어빵·두쫀쿠)이 새로 들어왔다 */
+  keycap: ['pudding', 'bread', 'fishbread', 'tteokku'],
   slime: ['watermelon', 'ocean'],
   /* v1.7.1 — 말랑이 새 디자인 11종 */
   squishy: ['mango', 'mandu', 'cheese', 'kiwi', 'pudding', 'morningbread', 'aurora', 'poop', 'milkbread', 'rock', 'potato'],

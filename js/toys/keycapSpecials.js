@@ -11,7 +11,7 @@
    각 디자인: geom(w,h) → plate + parts(눌리는 부품) · frame() 틀 · part() 부품.
    원화(sprite) 경로가 켜져 있으면 keycap.js가 이 대신 원화를 그린다. */
 
-import { roundRect, rgba, mix, clamp } from '../draw.js';
+import { roundRect, rgba, mix, clamp, softShadow } from '../draw.js';
 import {
   volume, cylinder, specular, innerVolume, fillPath, strokePath, contactShadow,
   pleats, bambooWeave, bevel, wavyEdge, refract, keyRing, sprinkle, LIGHT, TAU,
@@ -1075,7 +1075,811 @@ export const KEYCAP_SPECIALS = {
       glossEllipse(ctx, p.x + p.w * 0.34, y + capH * 0.18, p.w * 0.24, capH * 0.10, -0.35, 0.6);
     },
   },
+
+  /* ══════════════════════════════════════════════════════════════
+     v1.8.4 — 레퍼런스 키캡 시트 13종과 1:1 대조 뒤 새로 그린 10종
+     · 다구 트레이 4종(푸딩 4구 · 구운 빵 6구 · 붕어빵 · 두쫀쿠 4구) — 부품형(하나씩 눌린다)
+     · 단색이던 6종(우유 · 바다 · 별밤 · 다람쥐 · 반달 클래식 · 딸기) — 한 덩어리 미니 오브제
+     원화가 있으면 keycap.js 는 원화를 그리고, ?art=proc 에서만 이 그림이 쓰인다.
+     좌표는 모두 원화와 같은 정사각 상자(G.box, 0~1) 기준이라 원화·절차적 경로가 같은 자리에 놓인다.
+     ══════════════════════════════════════════════════════════════ */
+  pudding: {
+    geom(w, h) { return trayGeom(w, h, 'pudding'); },
+    frame(ctx, G) { drawTray(ctx, G.box, { fill0: '#fffaf5', fill1: '#f5e4d6', rim: '#efd7c4' }); },
+    part(ctx, p, dz) { drawPudding(ctx, p, dz, p.i); },
+  },
+  bread: {
+    geom(w, h) { return trayGeom(w, h, 'bread'); },
+    frame(ctx, G) {
+      drawTray(ctx, G.box, { fill0: '#fff8ee', fill1: '#f3e2cb', rim: '#e3c9a8', paper: true });
+    },
+    part(ctx, p, dz) { drawBun(ctx, p, dz, p.i); },
+  },
+  tteokku: {
+    geom(w, h) { return trayGeom(w, h, 'tteokku'); },
+    frame(ctx, G) {
+      drawTray(ctx, G.box, { fill0: '#fffaf3', fill1: '#efe0cd', rim: '#e6d2ba', cells: 2 });
+    },
+    part(ctx, p, dz) { drawTteokku(ctx, p, dz); },
+  },
+  fishbread: {
+    geom(w, h) {
+      const B = artBox(w, h);
+      return { plate: B, box: B, parts: unitsToParts('fishbread', B) };
+    },
+    frame(ctx, G) { drawFishPan(ctx, G.box); },
+    part(ctx, p, dz) {
+      const cx = p.x + p.w / 2, cy = p.y + p.h / 2 + dz;
+      drawFishBread(ctx, cx, cy, p.w * 0.52, p.h * 0.46, p.i === 0 ? 0.10 : -0.26);
+    },
+  },
+  milk: {
+    geom(w, h) { return wholeGeom(w, h); },
+    frame(ctx, G) { softShadow(ctx, G.box.x + G.box.w * 0.5, G.box.y + G.box.h * 0.80, G.box.w * 0.34, G.box.h * 0.045, 0.16); },
+    part(ctx, p, dz) { drawMilk(ctx, p, dz); },
+  },
+  ocean: {
+    geom(w, h) { return wholeGeom(w, h); },
+    frame(ctx, G) { softShadow(ctx, G.box.x + G.box.w * 0.5, G.box.y + G.box.h * 0.775, G.box.w * 0.32, G.box.h * 0.045, 0.16); },
+    part(ctx, p, dz) { drawOcean(ctx, p, dz); },
+  },
+  night: {
+    geom(w, h) { return wholeGeom(w, h); },
+    frame(ctx, G) { softShadow(ctx, G.box.x + G.box.w * 0.5, G.box.y + G.box.h * 0.80, G.box.w * 0.30, G.box.h * 0.042, 0.16); },
+    part(ctx, p, dz) { drawStarJar(ctx, p, dz); },
+  },
+  squirrel: {
+    geom(w, h) { return wholeGeom(w, h); },
+    frame(ctx, G) { softShadow(ctx, G.box.x + G.box.w * 0.52, G.box.y + G.box.h * 0.78, G.box.w * 0.30, G.box.h * 0.044, 0.17); },
+    part(ctx, p, dz) { drawSquirrel(ctx, p, dz); },
+  },
+  halfmoon: {
+    geom(w, h) { return wholeGeom(w, h); },
+    frame(ctx, G) { softShadow(ctx, G.box.x + G.box.w * 0.5, G.box.y + G.box.h * 0.79, G.box.w * 0.28, G.box.h * 0.042, 0.16); },
+    part(ctx, p, dz) { drawHalfMoon(ctx, p, dz); },
+  },
+  strawberry: {
+    geom(w, h) { return wholeGeom(w, h); },
+    frame(ctx, G) { softShadow(ctx, G.box.x + G.box.w * 0.5, G.box.y + G.box.h * 0.745, G.box.w * 0.34, G.box.h * 0.045, 0.17); },
+    part(ctx, p, dz) { drawStrawberry(ctx, p, dz); },
+  },
 };
+
+/* v1.8.4 — 원화와 같은 자리에 부품을 놓기 위한 정사각 상자·단위 좌표.
+   keycap.js 의 원화 배치(가로 94%·세로 90%, 가운데)와 같은 식을 쓴다. */
+export function artBox(w, h) {
+  const s = Math.min(w * 0.94, h * 0.90);
+  return { x: w / 2 - s / 2, y: h * 0.5 - s / 2, w: s, h: s, s };
+}
+
+/* 트레이형 4종의 부품 자리 — 원화(512)에서 아이템마다 잰 정규 좌표 */
+export const KEYCAP_PART_UNITS = {
+  pudding: [
+    { kind: 'pud', i: 0, nx: 0.185, ny: 0.180, nw: 0.268, nh: 0.200 },
+    { kind: 'pud', i: 1, nx: 0.484, ny: 0.180, nw: 0.272, nh: 0.196 },
+    { kind: 'pud', i: 2, nx: 0.180, ny: 0.392, nw: 0.268, nh: 0.232 },
+    { kind: 'pud', i: 3, nx: 0.474, ny: 0.402, nw: 0.284, nh: 0.230 },
+  ],
+  bread: [
+    { kind: 'bun', i: 0, nx: 0.432, ny: 0.298, nw: 0.180, nh: 0.140 },
+    { kind: 'bun', i: 1, nx: 0.326, ny: 0.378, nw: 0.152, nh: 0.128 },
+    { kind: 'bun', i: 2, nx: 0.592, ny: 0.402, nw: 0.168, nh: 0.134 },
+    { kind: 'bun', i: 3, nx: 0.172, ny: 0.418, nw: 0.178, nh: 0.144 },
+    { kind: 'bun', i: 4, nx: 0.362, ny: 0.452, nw: 0.160, nh: 0.152 },
+    { kind: 'bun', i: 5, nx: 0.272, ny: 0.520, nw: 0.192, nh: 0.140 },
+  ],
+  tteokku: [
+    { kind: 'tteok', i: 0, nx: 0.240, ny: 0.190, nw: 0.268, nh: 0.248 },
+    { kind: 'tteok', i: 1, nx: 0.548, ny: 0.268, nw: 0.268, nh: 0.248 },
+    { kind: 'tteok', i: 2, nx: 0.168, ny: 0.376, nw: 0.268, nh: 0.248 },
+    { kind: 'tteok', i: 3, nx: 0.440, ny: 0.462, nw: 0.268, nh: 0.248 },
+  ],
+  fishbread: [
+    { kind: 'fish', i: 0, nx: 0.374, ny: 0.126, nw: 0.462, nh: 0.252 },
+    { kind: 'fish', i: 1, nx: 0.140, ny: 0.418, nw: 0.420, nh: 0.246 },
+  ],
+};
+
+function unitsToParts(id, B) {
+  return (KEYCAP_PART_UNITS[id] || []).map((u) => ({
+    kind: u.kind, i: u.i,
+    x: B.x + u.nx * B.w, y: B.y + u.ny * B.h,
+    w: u.nw * B.w, h: u.nh * B.h,
+  }));
+}
+
+function trayGeom(w, h, id) {
+  const B = artBox(w, h);
+  return { plate: B, box: B, parts: unitsToParts(id, B) };
+}
+
+function wholeGeom(w, h) {
+  const B = artBox(w, h);
+  return { plate: B, box: B, parts: [{ kind: 'whole', x: B.x, y: B.y, w: B.w, h: B.h }] };
+}
+
+/* ── 공용 그림 ─────────────────────────────────────────── */
+function drawTray(ctx, B, { fill0 = '#fffaf4', fill1 = '#f2e2d3', rim = '#e8d2be', cells = 0, paper = false } = {}) {
+  const x = B.x + B.w * 0.055, y = B.y + B.h * 0.185;
+  const w = B.w * 0.89, h = B.h * 0.60, r = Math.min(w, h) * 0.20;
+  softShadow(ctx, x + w / 2, y + h * 0.99, w * 0.46, h * 0.09, 0.16);
+  // 트레이 측면(두께)
+  roundRect(ctx, x, y + h * 0.10, w, h * 0.92, r);
+  const side = ctx.createLinearGradient(0, y + h * 0.55, 0, y + h);
+  side.addColorStop(0, fill1);
+  side.addColorStop(1, mix(fill1, '#8c6a50', 0.28));
+  ctx.fillStyle = side;
+  ctx.fill();
+  // 트레이 윗면
+  roundRect(ctx, x, y, w, h * 0.90, r);
+  const top = ctx.createLinearGradient(x, y, x + w * 0.35, y + h);
+  top.addColorStop(0, '#ffffff');
+  top.addColorStop(0.45, fill0);
+  top.addColorStop(1, fill1);
+  ctx.fillStyle = top;
+  ctx.fill();
+  ctx.strokeStyle = rgba(rim, 0.85);
+  ctx.lineWidth = Math.max(1.4, w * 0.006);
+  ctx.stroke();
+  // 안쪽 오목한 홈
+  roundRect(ctx, x + w * 0.055, y + h * 0.075, w * 0.89, h * 0.75, r * 0.72);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fill();
+  ctx.strokeStyle = rgba(rim, 0.55);
+  ctx.lineWidth = Math.max(1, w * 0.004);
+  ctx.stroke();
+  if (paper) {
+    // 빵 트레이의 베이킹 페이퍼 — 가장자리가 살짝 말린다
+    ctx.save();
+    ctx.beginPath();
+    roundRect(ctx, x + w * 0.02, y + h * 0.02, w * 0.96, h * 0.86, r * 0.7);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255,252,244,0.72)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = 'rgba(214,190,158,0.45)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.moveTo(x + w * (0.1 + i * 0.19), y + h * 0.05);
+      ctx.lineTo(x + w * (0.06 + i * 0.19), y + h * 0.82);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (cells) {
+    // 칸막이 — 두쫀쿠 트레이의 십자 홈
+    ctx.strokeStyle = rgba(rim, 0.75);
+    ctx.lineWidth = Math.max(2, w * 0.016);
+    const cx = x + w / 2, cy = y + h * 0.46;
+    ctx.beginPath();
+    ctx.moveTo(cx, y + h * 0.09);
+    ctx.lineTo(cx, y + h * 0.83);
+    ctx.moveTo(x + w * 0.07, cy);
+    ctx.lineTo(x + w * 0.93, cy);
+    ctx.stroke();
+  }
+}
+
+function drawPudding(ctx, p, dz, i) {
+  const COL = ['#f8d79a', '#f7c9d6', '#cfdca8', '#d8c3e6'];
+  const TOP = ['#e0a257', '#ee9db3', '#9db970', '#ab8fc4'];
+  const c = COL[i % 4], t = TOP[i % 4];
+  const cx = p.x + p.w / 2;
+  const cy = p.y + p.h * 0.62 + dz;
+  const r = Math.min(p.w, p.h) * 0.40;
+  // 작은 그릇
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 1.16, cy - r * 0.36);
+  ctx.quadraticCurveTo(cx, cy + r * 1.02, cx + r * 1.16, cy - r * 0.36);
+  ctx.closePath();
+  const bowl = ctx.createLinearGradient(cx - r, cy - r * 0.4, cx + r, cy + r);
+  bowl.addColorStop(0, mix(c, '#ffffff', 0.55));
+  bowl.addColorStop(0.55, c);
+  bowl.addColorStop(1, mix(c, '#7a5a50', 0.22));
+  ctx.fillStyle = bowl;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = Math.max(1, r * 0.07);
+  ctx.stroke();
+  // 푸딩 몸통
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - r * 0.52, r * 0.80, r * 0.50, 0, 0, TAU);
+  const body = ctx.createLinearGradient(cx - r * 0.6, cy - r, cx + r * 0.6, cy - r * 0.1);
+  body.addColorStop(0, mix(c, '#ffffff', 0.62));
+  body.addColorStop(0.55, c);
+  body.addColorStop(1, t);
+  ctx.fillStyle = body;
+  ctx.fill();
+  // 캐러멜·토핑 윗면
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - r * 0.92, r * 0.66, r * 0.22, 0, 0, TAU);
+  ctx.fillStyle = t;
+  ctx.fill();
+  specular(ctx, cx - r * 0.28, cy - r * 0.30, r * 0.24, r * 0.12, -0.5, 0.6);
+  // 크림 한 점
+  ctx.fillStyle = '#fffaf6';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - r * 1.02, r * 0.17, r * 0.12, 0, 0, TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - r * 1.12, r * 0.09, r * 0.08, 0, 0, TAU);
+  ctx.fill();
+}
+
+function drawBun(ctx, p, dz, i) {
+  const cx = p.x + p.w / 2;
+  const cy = p.y + p.h * 0.60 + dz;
+  const r = Math.min(p.w, p.h) * 0.46;
+  const rot = (i % 3 - 1) * 0.16;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  // 빵 몸통
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r, r * 0.92, 0, 0, TAU);
+  const g = ctx.createRadialGradient(-r * 0.30, -r * 0.40, r * 0.10, 0, 0, r * 1.12);
+  g.addColorStop(0, '#f0c88e');
+  g.addColorStop(0.42, '#e2ab68');
+  g.addColorStop(1, '#c9884a');
+  ctx.fillStyle = g;
+  ctx.fill();
+  // 구운 윗면 — 광택 있는 진한 갈색
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.26, r * 0.80, r * 0.52, 0, 0, TAU);
+  const top = ctx.createRadialGradient(-r * 0.22, -r * 0.48, r * 0.08, 0, -r * 0.20, r * 0.9);
+  top.addColorStop(0, '#e8b478');
+  top.addColorStop(0.42, '#cf8f4c');
+  top.addColorStop(1, '#b47436');
+  ctx.fillStyle = top;
+  ctx.fill();
+  specular(ctx, -r * 0.24, -r * 0.52, r * 0.26, r * 0.11, -0.6, 0.7);
+  // 밀가루 — 아주 옅은 흰 점
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * TAU + i;
+    ctx.fillStyle = 'rgba(255,252,244,0.5)';
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * r * 0.55, -r * 0.24 + Math.sin(a) * r * 0.30, r * 0.05, 0, TAU);
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = Math.max(1, r * 0.05);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawTteokku(ctx, p, dz) {
+  const cx = p.x + p.w / 2;
+  const cy = p.y + p.h * 0.58 + dz;
+  const r = Math.min(p.w, p.h) * 0.44;
+  // 초코 찹쌀볼
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, r, r * 1.02, 0, 0, TAU);
+  const g = ctx.createRadialGradient(cx - r * 0.32, cy - r * 0.42, r * 0.08, cx, cy, r * 1.1);
+  g.addColorStop(0, '#7d4a33');
+  g.addColorStop(0.45, '#5d3323');
+  g.addColorStop(1, '#3f2015');
+  ctx.fillStyle = g;
+  ctx.fill();
+  // 말차 가루 — 윗면에 초록으로 흩뿌려진 결
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - r * 0.18, r * 0.92, r * 0.72, 0, 0, TAU);
+  ctx.clip();
+  const mg = ctx.createLinearGradient(cx - r * 0.5, cy - r * 0.9, cx + r * 0.6, cy + r * 0.2);
+  mg.addColorStop(0, 'rgba(150,178,92,0.92)');
+  mg.addColorStop(0.55, 'rgba(126,158,74,0.55)');
+  mg.addColorStop(1, 'rgba(126,158,74,0)');
+  ctx.fillStyle = mg;
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 1.6);
+  for (let k = 0; k < 26; k++) {
+    const a = (k / 26) * TAU * 3.3;
+    ctx.fillStyle = 'rgba(176,198,116,0.8)';
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * r * 0.8 * Math.sin(k), cy - r * 0.3 + Math.sin(a) * r * 0.5, r * 0.035, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+  specular(ctx, cx - r * 0.34, cy - r * 0.42, r * 0.30, r * 0.14, -0.5, 0.55);
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = Math.max(1, r * 0.04);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, r, r * 1.02, 0, 0, TAU);
+  ctx.stroke();
+}
+
+function drawFishPan(ctx, B) {
+  const cx = B.x + B.w * 0.50;
+  const cy = B.y + B.h * 0.50;
+  const r = B.w * 0.44;
+  softShadow(ctx, cx, cy + r * 0.94, r * 0.86, r * 0.10, 0.18);
+  // 손잡이 두 개
+  ctx.strokeStyle = '#31272a';
+  ctx.lineWidth = Math.max(3, r * 0.055);
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(cx + s * r * 0.86, cy + r * 0.10, r * 0.16, -0.9 + (s > 0 ? 0 : Math.PI), 1.0 + (s > 0 ? 0 : Math.PI));
+    ctx.stroke();
+  }
+  // 팬 몸통
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, r, r * 0.94, 0, 0, TAU);
+  const g = ctx.createRadialGradient(cx - r * 0.34, cy - r * 0.40, r * 0.10, cx, cy, r * 1.06);
+  g.addColorStop(0, '#5b5153');
+  g.addColorStop(0.55, '#3c3335');
+  g.addColorStop(1, '#241d1f');
+  ctx.fillStyle = g;
+  ctx.fill();
+  // 팬 안쪽 테
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + r * 0.02, r * 0.86, r * 0.80, 0, 0, TAU);
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = Math.max(1.6, r * 0.03);
+  ctx.stroke();
+  // 붕어 모양 홈 두 개 — 팬에 찍힌 자리
+  for (const [ox, oy, sc, rot] of [[-r * 0.36, r * 0.06, 0.40, -0.16], [r * 0.30, -r * 0.14, 0.34, 0.10]]) {
+    ctx.save();
+    ctx.translate(cx + ox, cy + oy);
+    ctx.rotate(rot);
+    ctx.scale(sc, sc);
+    ctx.beginPath();
+    fishPath(ctx, r * 0.92);
+    ctx.fillStyle = 'rgba(22,17,19,0.55)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = Math.max(1.4, r * 0.02);
+    ctx.stroke();
+    ctx.restore();
+  }
+  specular(ctx, cx - r * 0.44, cy - r * 0.52, r * 0.32, r * 0.13, -0.5, 0.30);
+}
+
+function fishPath(ctx, R) {
+  ctx.moveTo(-R * 0.95, 0);
+  ctx.bezierCurveTo(-R * 0.60, -R * 0.46, -R * 0.10, -R * 0.50, R * 0.34, -R * 0.34);
+  ctx.lineTo(R * 0.52, -R * 0.62);
+  ctx.lineTo(R * 0.56, R * 0.60);
+  ctx.lineTo(R * 0.34, R * 0.34);
+  ctx.bezierCurveTo(-R * 0.10, R * 0.50, -R * 0.60, R * 0.46, -R * 0.95, 0);
+  ctx.closePath();
+}
+
+function drawFishBread(ctx, cx, cy, w, h, rot) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  fishPath(ctx, w);
+  const g = ctx.createLinearGradient(-w * 0.5, -h * 0.5, w * 0.5, h * 0.6);
+  g.addColorStop(0, '#f2c98c');
+  g.addColorStop(0.42, '#e0a765');
+  g.addColorStop(1, '#bf7d3c');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = Math.max(1.2, w * 0.035);
+  ctx.stroke();
+  // 비늘 결
+  ctx.save();
+  ctx.beginPath();
+  fishPath(ctx, w);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(150,96,44,0.35)';
+  ctx.lineWidth = Math.max(1, w * 0.022);
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 5; col++) {
+      const px = -w * 0.45 + col * w * 0.22 + (row % 2) * w * 0.10;
+      const py = -h * 0.24 + row * h * 0.22;
+      ctx.beginPath();
+      ctx.arc(px, py, w * 0.11, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  // 눈
+  ctx.fillStyle = '#7a4a22';
+  ctx.beginPath();
+  ctx.arc(-w * 0.62, -h * 0.10, w * 0.055, 0, TAU);
+  ctx.fill();
+  specular(ctx, -w * 0.30, -h * 0.30, w * 0.24, h * 0.08, -0.4, 0.6);
+  ctx.restore();
+}
+
+function drawMilk(ctx, p, dz) {
+  const s = Math.min(p.w, p.h) * 0.30;
+  const cx = p.x + p.w * 0.42;
+  const base = p.y + p.h * 0.78 + dz;
+  // 유리병
+  const bw = s * 0.92, bh = s * 1.55;
+  const bx = cx - bw / 2, by = base - bh;
+  roundRect(ctx, bx, by + bh * 0.16, bw, bh * 0.84, bw * 0.30);
+  const glass = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+  glass.addColorStop(0, 'rgba(255,255,255,0.92)');
+  glass.addColorStop(0.45, 'rgba(250,252,255,0.82)');
+  glass.addColorStop(1, 'rgba(222,232,242,0.92)');
+  ctx.fillStyle = glass;
+  ctx.fill();
+  // 우유
+  roundRect(ctx, bx + bw * 0.08, by + bh * 0.34, bw * 0.84, bh * 0.64, bw * 0.24);
+  const milk = ctx.createLinearGradient(bx, by + bh * 0.3, bx + bw, base);
+  milk.addColorStop(0, '#ffffff');
+  milk.addColorStop(1, '#f3eee4');
+  ctx.fillStyle = milk;
+  ctx.fill();
+  // 병 목과 파란 띠
+  roundRect(ctx, cx - bw * 0.24, by - bh * 0.02, bw * 0.48, bh * 0.22, bw * 0.10);
+  ctx.fillStyle = 'rgba(244,250,255,0.95)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(160,192,220,0.85)';
+  ctx.lineWidth = Math.max(1, s * 0.05);
+  roundRect(ctx, cx - bw * 0.30, by + bh * 0.12, bw * 0.60, bh * 0.07, bw * 0.03);
+  ctx.stroke();
+  // 빨대
+  ctx.save();
+  ctx.translate(cx + bw * 0.06, by - bh * 0.02);
+  ctx.rotate(0.22);
+  roundRect(ctx, -bw * 0.05, -bh * 0.36, bw * 0.10, bh * 0.42, bw * 0.05);
+  ctx.fillStyle = '#c6dcf2';
+  ctx.fill();
+  ctx.restore();
+  // 옆의 우유 잔
+  const gw = s * 0.82, gh = s * 0.80;
+  const gx = cx + s * 0.72;
+  const gby = base - gh * 0.10;
+  roundRect(ctx, gx, gby - gh, gw, gh, gw * 0.16);
+  ctx.fillStyle = 'rgba(247,252,255,0.85)';
+  ctx.fill();
+  roundRect(ctx, gx + gw * 0.07, gby - gh * 0.72, gw * 0.86, gh * 0.66, gw * 0.12);
+  ctx.fillStyle = '#fffdf8';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(174,204,226,0.9)';
+  ctx.lineWidth = Math.max(1, s * 0.045);
+  roundRect(ctx, gx, gby - gh, gw, gh, gw * 0.16);
+  ctx.stroke();
+  // 받침
+  ctx.beginPath();
+  ctx.ellipse(cx + s * 0.34, base + s * 0.06, s * 0.96, s * 0.16, 0, 0, TAU);
+  ctx.fillStyle = '#f2e6d6';
+  ctx.fill();
+  specular(ctx, bx + bw * 0.26, by + bh * 0.42, bw * 0.20, bh * 0.20, -0.4, 0.55);
+}
+
+function drawOcean(ctx, p, dz) {
+  const r = Math.min(p.w, p.h) * 0.30;
+  const cx = p.x + p.w * 0.47;
+  const cy = p.y + p.h * 0.50 + dz;
+  // 유리 구
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, TAU);
+  const g = ctx.createRadialGradient(cx - r * 0.34, cy - r * 0.40, r * 0.08, cx, cy, r * 1.08);
+  g.addColorStop(0, 'rgba(255,255,255,0.96)');
+  g.addColorStop(0.45, 'rgba(196,232,248,0.90)');
+  g.addColorStop(1, 'rgba(126,190,222,0.94)');
+  ctx.fillStyle = g;
+  ctx.fill();
+  // 속 파도
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.98, 0, TAU);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = r * 0.10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.95, cy + r * 0.10);
+  ctx.bezierCurveTo(cx - r * 0.45, cy - r * 0.34, cx - r * 0.10, cy + r * 0.40, cx + r * 0.25, cy + r * 0.02);
+  ctx.bezierCurveTo(cx + r * 0.55, cy - r * 0.30, cx + r * 0.75, cy + r * 0.18, cx + r * 0.98, cy - r * 0.04);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  for (let i = 0; i < 7; i++) {
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(i * 2.1) * r * 0.62, cy + Math.sin(i * 1.7) * r * 0.6, r * 0.055, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+  ctx.lineWidth = Math.max(1.4, r * 0.05);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, TAU);
+  ctx.stroke();
+  specular(ctx, cx - r * 0.40, cy - r * 0.46, r * 0.30, r * 0.14, -0.6, 0.8);
+  // 조개
+  const sx = cx + r * 0.80, sy = cy + r * 0.78;
+  ctx.beginPath();
+  ctx.moveTo(sx - r * 0.34, sy + r * 0.16);
+  ctx.bezierCurveTo(sx - r * 0.30, sy - r * 0.34, sx + r * 0.30, sy - r * 0.34, sx + r * 0.34, sy + r * 0.16);
+  ctx.closePath();
+  const sg = ctx.createLinearGradient(sx, sy - r * 0.3, sx, sy + r * 0.2);
+  sg.addColorStop(0, '#fffdfa');
+  sg.addColorStop(1, '#e8ded4');
+  ctx.fillStyle = sg;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(206,190,178,0.8)';
+  ctx.lineWidth = Math.max(0.8, r * 0.022);
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(sx + i * r * 0.10, sy + r * 0.14);
+    ctx.quadraticCurveTo(sx + i * r * 0.12, sy - r * 0.20, sx + i * r * 0.16, sy - r * 0.26);
+    ctx.stroke();
+  }
+}
+
+function drawStarJar(ctx, p, dz) {
+  const s = Math.min(p.w, p.h) * 0.30;
+  const cx = p.x + p.w * 0.50;
+  const base = p.y + p.h * 0.80 + dz;
+  const jw = s * 1.12, jh = s * 1.30;
+  const jx = cx - jw / 2, jy = base - jh;
+  // 유리병
+  roundRect(ctx, jx, jy + jh * 0.10, jw, jh * 0.90, jw * 0.18);
+  const glass = ctx.createLinearGradient(jx, jy, jx + jw, base);
+  glass.addColorStop(0, 'rgba(255,255,255,0.92)');
+  glass.addColorStop(0.55, 'rgba(240,238,255,0.78)');
+  glass.addColorStop(1, 'rgba(214,210,240,0.86)');
+  ctx.fillStyle = glass;
+  ctx.fill();
+  // 속 별 사탕
+  ctx.save();
+  roundRect(ctx, jx, jy + jh * 0.10, jw, jh * 0.90, jw * 0.18);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255,252,238,0.55)';
+  ctx.fillRect(jx, jy + jh * 0.34, jw, jh * 0.66);
+  for (let i = 0; i < 16; i++) {
+    const a = i * 2.399;
+    const rr = Math.sqrt((i + 1) / 17) * jw * 0.40;
+    const sx = cx + Math.cos(a) * rr;
+    const sy = jy + jh * 0.72 - Math.abs(Math.sin(a)) * jh * 0.26 + (i % 4) * jh * 0.045;
+    starShape(ctx, sx, sy, jw * 0.115, i % 2 ? 'rgba(198,180,240,0.95)' : 'rgba(255,242,206,0.95)');
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = Math.max(1.2, s * 0.045);
+  roundRect(ctx, jx, jy + jh * 0.10, jw, jh * 0.90, jw * 0.18);
+  ctx.stroke();
+  // 코르크 마개
+  roundRect(ctx, jx + jw * 0.10, jy - jh * 0.04, jw * 0.80, jh * 0.16, jw * 0.06);
+  const cork = ctx.createLinearGradient(jx, jy, jx + jw, jy + jh * 0.14);
+  cork.addColorStop(0, '#dcc094');
+  cork.addColorStop(1, '#bd9a68');
+  ctx.fillStyle = cork;
+  ctx.fill();
+  specular(ctx, jx + jw * 0.24, jy + jh * 0.34, jw * 0.16, jh * 0.16, -0.5, 0.7);
+}
+
+function starShape(ctx, x, y, r, fill) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU - Math.PI / 2;
+    const rr = i % 2 ? r * 0.46 : r;
+    ctx[i === 0 ? 'moveTo' : 'lineTo'](x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = Math.max(0.7, r * 0.14);
+  ctx.stroke();
+}
+
+function drawSquirrel(ctx, p, dz) {
+  const s = Math.min(p.w, p.h) * 0.30;
+  const cx = p.x + p.w * 0.46;
+  const base = p.y + p.h * 0.78 + dz;
+  // 꼬리
+  ctx.beginPath();
+  ctx.moveTo(cx + s * 0.34, base - s * 0.20);
+  ctx.bezierCurveTo(cx + s * 1.10, base - s * 0.30, cx + s * 1.16, base - s * 1.24, cx + s * 0.52, base - s * 1.30);
+  ctx.bezierCurveTo(cx + s * 0.86, base - s * 0.96, cx + s * 0.70, base - s * 0.46, cx + s * 0.20, base - s * 0.34);
+  ctx.closePath();
+  const tail = ctx.createLinearGradient(cx, base - s * 1.3, cx + s, base);
+  tail.addColorStop(0, '#f0cfa6');
+  tail.addColorStop(0.6, '#dfa878');
+  tail.addColorStop(1, '#c98a55');
+  ctx.fillStyle = tail;
+  ctx.fill();
+  // 몸통
+  ctx.beginPath();
+  ctx.ellipse(cx, base - s * 0.44, s * 0.36, s * 0.46, 0, 0, TAU);
+  const body = ctx.createLinearGradient(cx - s * 0.3, base - s * 0.9, cx + s * 0.3, base);
+  body.addColorStop(0, '#f5dcb8');
+  body.addColorStop(0.6, '#e8bf90');
+  body.addColorStop(1, '#cf9a63');
+  ctx.fillStyle = body;
+  ctx.fill();
+  // 배
+  ctx.beginPath();
+  ctx.ellipse(cx, base - s * 0.36, s * 0.20, s * 0.28, 0, 0, TAU);
+  ctx.fillStyle = 'rgba(255,248,236,0.92)';
+  ctx.fill();
+  // 머리
+  ctx.beginPath();
+  ctx.arc(cx, base - s * 0.98, s * 0.30, 0, TAU);
+  const head = ctx.createRadialGradient(cx - s * 0.12, base - s * 1.08, s * 0.05, cx, base - s * 0.98, s * 0.34);
+  head.addColorStop(0, '#f8e3c4');
+  head.addColorStop(1, '#e0b182');
+  ctx.fillStyle = head;
+  ctx.fill();
+  // 귀
+  for (const sx of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(cx + sx * s * 0.18, base - s * 1.20, s * 0.09, s * 0.12, sx * 0.3, 0, TAU);
+    ctx.fillStyle = '#e5b588';
+    ctx.fill();
+  }
+  // 눈·코·볼
+  ctx.fillStyle = '#3a2620';
+  for (const sx of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(cx + sx * s * 0.11, base - s * 1.00, s * 0.035, 0, TAU);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#f0a8a0';
+  for (const sx of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(cx + sx * s * 0.17, base - s * 0.93, s * 0.05, s * 0.032, 0, 0, TAU);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#8b5a44';
+  ctx.beginPath();
+  ctx.ellipse(cx, base - s * 0.95, s * 0.024, s * 0.018, 0, 0, TAU);
+  ctx.fill();
+  // 도토리
+  ctx.save();
+  ctx.translate(cx - s * 0.02, base - s * 0.50);
+  ctx.rotate(-0.2);
+  ctx.beginPath();
+  ctx.ellipse(0, s * 0.10, s * 0.15, s * 0.17, 0, 0, TAU);
+  const ac = ctx.createLinearGradient(-s * 0.2, 0, s * 0.2, s * 0.3);
+  ac.addColorStop(0, '#c98a55');
+  ac.addColorStop(1, '#8f5a30');
+  ctx.fillStyle = ac;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(0, -s * 0.02, s * 0.16, s * 0.09, 0, 0, TAU);
+  ctx.fillStyle = '#8a5a36';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = Math.max(0.8, s * 0.02);
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * s * 0.06, -s * 0.09);
+    ctx.lineTo(i * s * 0.07, s * 0.02);
+    ctx.stroke();
+  }
+  ctx.restore();
+  specular(ctx, cx - s * 0.12, base - s * 1.08, s * 0.10, s * 0.05, -0.5, 0.6);
+}
+
+function drawHalfMoon(ctx, p, dz) {
+  const s = Math.min(p.w, p.h) * 0.30;
+  const cx = p.x + p.w * 0.50;
+  const base = p.y + p.h * 0.80 + dz;
+  // 받침
+  ctx.beginPath();
+  ctx.ellipse(cx, base - s * 0.06, s * 0.58, s * 0.16, 0, 0, TAU);
+  const stand = ctx.createLinearGradient(cx - s * 0.5, base, cx + s * 0.5, base - s * 0.2);
+  stand.addColorStop(0, '#f4e8f0');
+  stand.addColorStop(1, '#dcc7d6');
+  ctx.fillStyle = stand;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx, base - s * 0.10, s * 0.58, s * 0.15, 0, 0, TAU);
+  ctx.fillStyle = '#f8eef4';
+  ctx.fill();
+  // 초승달 — 두 원의 차
+  const R = s * 1.02;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx + s * 0.20, base - s * 0.62, R, 0, TAU);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.arc(cx - s * 0.34, base - s * 0.80, R * 0.96, 0, TAU);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  // 달 몸통
+  ctx.beginPath();
+  ctx.arc(cx + s * 0.20, base - s * 0.62, R, 0, TAU);
+  const moon = ctx.createLinearGradient(cx - R, base - R * 1.4, cx + R, base);
+  moon.addColorStop(0, '#fffdf6');
+  moon.addColorStop(0.45, '#f6eddc');
+  moon.addColorStop(1, '#ded0c4');
+  ctx.fillStyle = moon;
+  ctx.fill();
+  // 위 오목한 그늘
+  const shade = ctx.createRadialGradient(cx - s * 0.34, base - s * 0.80, R * 0.5, cx - s * 0.34, base - s * 0.80, R * 1.02);
+  shade.addColorStop(0, 'rgba(160,138,150,0.22)');
+  shade.addColorStop(1, 'rgba(160,138,150,0)');
+  ctx.fillStyle = shade;
+  ctx.fill();
+  ctx.restore();
+  specular(ctx, cx - s * 0.34, base - s * 1.18, s * 0.14, s * 0.34, 0.35, 0.75);
+}
+
+function drawStrawberry(ctx, p, dz) {
+  const s = Math.min(p.w, p.h) * 0.30;
+  const cx = p.x + p.w * 0.44;
+  const base = p.y + p.h * 0.76 + dz;
+  // 반쪽 단면
+  const w = s * 1.10, h = s * 1.34;
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.5, base - h * 0.62);
+  ctx.bezierCurveTo(cx - w * 0.58, base - h * 0.10, cx - w * 0.24, base, cx, base);
+  ctx.bezierCurveTo(cx + w * 0.24, base, cx + w * 0.58, base - h * 0.10, cx + w * 0.5, base - h * 0.62);
+  ctx.bezierCurveTo(cx + w * 0.30, base - h * 0.92, cx - w * 0.30, base - h * 0.92, cx - w * 0.5, base - h * 0.62);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(cx - w * 0.5, base - h, cx + w * 0.5, base);
+  g.addColorStop(0, '#ff8f86');
+  g.addColorStop(0.45, '#f2635f');
+  g.addColorStop(1, '#d9403f');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = Math.max(1.2, s * 0.04);
+  ctx.stroke();
+  // 단면 살 — 흰 코어와 방사 결
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx - w * 0.5, base - h * 0.62);
+  ctx.bezierCurveTo(cx - w * 0.58, base - h * 0.10, cx - w * 0.24, base, cx, base);
+  ctx.bezierCurveTo(cx + w * 0.24, base, cx + w * 0.58, base - h * 0.10, cx + w * 0.5, base - h * 0.62);
+  ctx.bezierCurveTo(cx + w * 0.30, base - h * 0.92, cx - w * 0.30, base - h * 0.92, cx - w * 0.5, base - h * 0.62);
+  ctx.closePath();
+  ctx.clip();
+  const core = ctx.createRadialGradient(cx, base - h * 0.58, s * 0.04, cx, base - h * 0.58, w * 0.46);
+  core.addColorStop(0, '#fff6f2');
+  core.addColorStop(0.55, '#ffd9d2');
+  core.addColorStop(1, 'rgba(255,120,120,0.35)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.ellipse(cx, base - h * 0.56, w * 0.34, h * 0.34, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,226,214,0.75)';
+  ctx.lineWidth = Math.max(1, s * 0.028);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * w * 0.16, base - h * 0.56 + Math.sin(a) * h * 0.16);
+    ctx.lineTo(cx + Math.cos(a) * w * 0.48, base - h * 0.56 + Math.sin(a) * h * 0.46);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // 꼭지 잎
+  ctx.fillStyle = '#8cc06a';
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI / 2 + (i - 2) * 0.44;
+    ctx.beginPath();
+    ctx.ellipse(cx + Math.cos(a) * w * 0.26, base - h * 0.86 + Math.sin(a) * h * 0.10,
+      w * 0.16, h * 0.05, a, 0, TAU);
+    ctx.fill();
+  }
+  // 옆의 통딸기
+  const bx = cx + w * 0.86, by = base - h * 0.20;
+  ctx.beginPath();
+  ctx.moveTo(bx - w * 0.24, by - h * 0.34);
+  ctx.bezierCurveTo(bx - w * 0.30, by - h * 0.02, bx - w * 0.12, by + h * 0.06, bx, by + h * 0.06);
+  ctx.bezierCurveTo(bx + w * 0.12, by + h * 0.06, bx + w * 0.30, by - h * 0.02, bx + w * 0.24, by - h * 0.34);
+  ctx.bezierCurveTo(bx + w * 0.14, by - h * 0.50, bx - w * 0.14, by - h * 0.50, bx - w * 0.24, by - h * 0.34);
+  ctx.closePath();
+  const g2 = ctx.createLinearGradient(bx - w * 0.2, by - h * 0.4, bx + w * 0.2, by);
+  g2.addColorStop(0, '#ff9a90');
+  g2.addColorStop(1, '#dd4a48');
+  ctx.fillStyle = g2;
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,236,180,0.9)';
+  for (let i = 0; i < 12; i++) {
+    const a = i * 2.1;
+    ctx.beginPath();
+    ctx.ellipse(bx + Math.cos(a) * w * 0.14, by - h * 0.16 + Math.sin(a) * h * 0.14, w * 0.012, h * 0.016, 0, 0, TAU);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#8cc06a';
+  for (let i = 0; i < 4; i++) {
+    const a = -Math.PI / 2 + (i - 1.5) * 0.5;
+    ctx.beginPath();
+    ctx.ellipse(bx + Math.cos(a) * w * 0.12, by - h * 0.42 + Math.sin(a) * h * 0.04,
+      w * 0.10, h * 0.03, a, 0, TAU);
+    ctx.fill();
+  }
+}
 
 export function keycapSpecialFor(theme) {
   return (theme && KEYCAP_SPECIALS[theme.id]) || null;

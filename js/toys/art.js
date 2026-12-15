@@ -10,7 +10,9 @@ const BASE = './assets/art/';
 
 /* 원화가 있는 항목 — 파일이 없는 디자인은 자동으로 절차적 경로로 떨어진다 */
 export const SPRITE_IDS = {
-  keycap: ['piano', 'mandu', 'clover', 'eggfry', 'paw', 'ice', 'melon', 'tomato', 'kingcap'],
+  keycap: ['piano', 'mandu', 'clover', 'eggfry', 'paw', 'ice', 'melon', 'tomato', 'kingcap',
+    /* v1.8.4 — 레퍼런스 13종 대조 뒤 새로 그린 10종 */
+    'pudding', 'bread', 'fishbread', 'tteokku', 'milk', 'ocean', 'night', 'squirrel', 'halfmoon', 'strawberry'],
   wax: ['donut', 'tanghulu', 'butter', 'dubai', 'chocopie', 'egg', 'mango', 'greenapple',
     'catpaw', 'strawberrycake', 'rainbow', 'watermelon', 'choco', 'grapefruit',
     /* v1.6.2 — 나머지 7종 원화 (21종 전부 통일) */

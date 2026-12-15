@@ -1,6 +1,7 @@
-/* extra.js — v1.8.1 「새 장난감」 15종 타일 목록 (도파민존 허브의 아래 줄)
-   레퍼런스 「말랑꾹」의 전체 장난감 목록에서 우리에게 없던 것 15종.
-   1차 8종(v1.8.0)에 2차 7종(v1.8.1)을 이어 붙여 한 줄로 보여 준다.
+/* extra.js — 「새 장난감」 16종 타일 목록 (도파민존 허브의 아래 줄)
+   레퍼런스 「말랑꾹」의 전체 장난감 목록에서 우리에게 없던 15종에
+   2026-12-15 사용자가 승인한 「섀도우 굽기」를 더해 16종(v1.8.4).
+   1차 8종(v1.8.0) · 2차 7종(v1.8.1) · 16번째(v1.8.4)를 한 줄로 보여 준다.
    DOPA_TILES(놀이 18칸)는 그대로 두고, 이 목록은 그 아래 '새 장난감' 줄로 붙는다.
    · art: [폴더, 파일] — 허브 아이콘과 무대가 같은 그림을 쓰진 않지만 이름·톤을 맞춘다.
    · kind 는 app.js 의 GAME_META·startGame 이 받는 대로. */
@@ -21,6 +22,7 @@ export const EXTRA_TOYS = [
   { id: 'glasskiwi', name: '유리 키위', sub: '유리 속 초록 키위', art: ['extra', 'glasskiwi'], fresh: false },
   { id: 'glassberry', name: '유리 딸기', sub: '유리 속 빨간 딸기', art: ['extra', 'glassberry'], fresh: false },
   { id: 'heartscratch', name: '핑크하트 스크래치', sub: '긁으면 하트가', art: ['extra', 'heartscratch'], fresh: false },
+  { id: 'shadow', name: '섀도우 굽기', sub: '눌리고 긁히는 4분면', art: ['extra', 'shadow'], fresh: true },
 ];
 
 export function extraTile(id) {

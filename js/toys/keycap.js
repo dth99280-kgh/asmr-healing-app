@@ -4,7 +4,7 @@ import {
   roundRect, softShadow, rgba, shade, clamp,
   createLayer, resizeLayer, ART,
 } from '../draw.js';
-import { KEYCAP_SPECIALS } from './keycapSpecials.js';
+import { KEYCAP_SPECIALS, KEYCAP_PART_UNITS } from './keycapSpecials.js';
 import { emit } from './act.js';
 import {
   spriteMode, sprite, spriteOK, drawSprite, SPRITE_KEYS, wholePart, SPRITE_IDS, spriteBounds,
@@ -182,6 +182,11 @@ export const KEYCAP_THEMES = [
     id: 'tteokku', name: '두쫀쿠', swatch: 'linear-gradient(150deg,#fffdf8,#e8d6bc 60%,#5a3a2c)',
     colors: [PAL('#f7ecd9', '#fffdf8', '#e2cdae', '#8f7452'), PAL('#e6d5c0', '#fffaf2', '#c9a98a', '#6b4f35')],
     icons: ['tteokku'], bg: 'steam',
+  },
+  /* v1.8.4 — 레퍼런스 시트의 「구운 빵」 6구 트레이 */
+  {
+    id: 'bread', name: '구운 빵', swatch: 'linear-gradient(150deg,#fff7e6,#e6bd84 58%,#bd8b48)',
+    colors: [PAL('#f8e3c2', '#fffaf0', '#dcb389', '#8f6430'), PAL('#f4d6ab', '#fff7e8', '#d1a76f', '#7d5726')],
   },
   {
     id: 'squirrel', name: '다람쥐', swatch: 'linear-gradient(150deg,#fff6e6,#c98a4b)',
@@ -794,7 +799,12 @@ export class Keycap {
       const size = Math.min((w * 0.94) / bw, (h * 0.90) / bh);
       const cx = w / 2, cy = h * 0.5;
       const rect = { x: cx - bb.cx * size, y: cy - bb.cy * size, w: size, h: size };
-      const map = SPRITE_KEYS[id] || wholePart();
+      /* v1.8.4 — 다구 트레이(푸딩·구운 빵·붕어빵·두쫀쿠)는 원화 위에 부품 자리를
+         같은 정규 좌표로 얹는다(원화에서 잰 KEYCAP_PART_UNITS). */
+      const units = KEYCAP_PART_UNITS[id];
+      const map = SPRITE_KEYS[id] || (units
+        ? units.map((u) => ({ kind: u.kind, i: u.i, nx: u.nx, ny: u.ny, nw: u.nw, nh: u.nh }))
+        : wholePart());
       this.G = { plate: { ...rect }, parts: [], sprite: rect };
       this.spriteRect = rect;
       this._spriteBB = bb;   // v1.6.3 — 그림자의 기준이 되는 그림 실제 영역

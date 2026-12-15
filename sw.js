@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.8.3';
+const VERSION = 'v1.8.4';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -57,6 +57,7 @@ const ASSETS = [
   './js/toys/glasskiwi.js',
   './js/toys/glassberry.js',
   './js/toys/heartscratch.js',
+  './js/toys/shadow.js',
   './js/toys/loop.js',
   './js/toys/asmr.js',
   './js/toys/up.js',
@@ -95,6 +96,7 @@ const ASSETS = [
   './assets/art/extra/glasskiwi.webp',
   './assets/art/extra/glassberry.webp',
   './assets/art/extra/heartscratch.webp',
+  './assets/art/extra/shadow.webp',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -113,6 +115,17 @@ const ART = [
   './assets/art/keycap/melon.webp',
   './assets/art/keycap/tomato.webp',
   './assets/art/keycap/kingcap.webp',
+  /* v1.8.4 — 키캡 새 원화 10장 */
+  './assets/art/keycap/pudding.webp',
+  './assets/art/keycap/bread.webp',
+  './assets/art/keycap/fishbread.webp',
+  './assets/art/keycap/tteokku.webp',
+  './assets/art/keycap/milk.webp',
+  './assets/art/keycap/ocean.webp',
+  './assets/art/keycap/night.webp',
+  './assets/art/keycap/squirrel.webp',
+  './assets/art/keycap/halfmoon.webp',
+  './assets/art/keycap/strawberry.webp',
   './assets/art/wax/donut.webp',
   './assets/art/wax/tanghulu.webp',
   './assets/art/wax/butter.webp',

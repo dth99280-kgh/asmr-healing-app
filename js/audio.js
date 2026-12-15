@@ -633,6 +633,61 @@ export class AudioEngine {
     n.connect(bp); bp.connect(g); g.connect(this.bus);
   }
 
+  /* ── v1.8.4 섀도우 굽기 — 눌린 가루(뽀득) · 브러시로 쓸기(보드랍게) ───── */
+  shadowTamp(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    if (!this._allowVoice('shadowTamp', 30, 4)) return;
+    const t = ctx.currentTime;
+    // 낮게 톡 눌리는 몸통
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(210 + Math.random() * 60, t);
+    o.frequency.exponentialRampToValueAtTime(96, t + 0.09);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.12 * power, t + 0.006);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    o.connect(og); og.connect(this.bus);
+    o.start(t); o.stop(t + 0.13);
+    // 가루가 눌리는 보드라운 소리
+    const n = this._noiseSrc(t, 0.12);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1400 + Math.random() * 500, t);
+    lp.frequency.exponentialRampToValueAtTime(520, t + 0.1);
+    lp.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.11 * power, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    n.connect(lp); lp.connect(g);
+    const pan = this._pan(g, (Math.random() - 0.5) * 0.4);
+    pan.connect(this.bus);
+    pan.connect(this.revSend);
+  }
+
+  shadowBrush(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    if (!this._allowVoice('shadowBrush', 40, 4)) return;
+    const t = ctx.currentTime;
+    const dur = 0.20;
+    const n = this._noiseSrc(t, dur);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1500 + Math.random() * 500, t);
+    bp.frequency.linearRampToValueAtTime(2400 + Math.random() * 600, t + dur * 0.6);
+    bp.frequency.linearRampToValueAtTime(1300, t + dur);
+    bp.Q.value = 1.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.070 * power, t + 0.035);   // 부드러운 시작 — 브러시가 지나가는 결
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(g);
+    const pan = this._pan(g, (Math.random() - 0.5) * 0.5);
+    pan.connect(this.bus);
+    pan.connect(this.revSend);
+  }
+
   waxShatter() {
     const ctx = this._ready(); if (!ctx) return;
     const t = ctx.currentTime;

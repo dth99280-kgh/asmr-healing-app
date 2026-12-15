@@ -71,6 +71,9 @@ export const VIB = {
   waxCrack: [14, 20, 15],
   waxRub: 5,
   waxBurst: [26, 34, 16, 44, 28],
+  /* v1.8.4 — 왁뿌볼 damage>0.6 구간의 '깊게 갈라질 때' 진동.
+     wax.js 가 crackHard 를 부르는데 VIB 에 없어 진동이 울리지 않던 것을 채운다. */
+  crackHard: [18, 16, 22, 14, 26],
 
   /* 비누 자르기 */
   soapPress: [5, 9, 5],
@@ -102,7 +105,7 @@ export const VIB = {
 /** 토이별 행동(kind) → 패턴 이름. 표에 없으면 kind를 그대로 쓴다. */
 export const VIB_TOY = {
   squishy: { press: 'squishPress', drag: 'squishDrag', release: 'squishRelease', hold: 'squishHold' },
-  wax: { crack: 'waxCrack', rub: 'waxRub', burst: 'waxBurst' },
+  wax: { crack: 'waxCrack', rub: 'waxRub', burst: 'waxBurst', crackHard: 'crackHard' },
   keycap: { keydown: 'keytap', keyup: 'pop' },      // 실제 입력은 keytap-<switch>로 온다
   slime: { press: 'slimePress', pull: 'slimePull', drag: 'slimePull', release: 'soft', snap: 'slimeSnap' },
   popit: { pop: 'popitPop', newboard: 'reward' },
@@ -144,6 +147,8 @@ export const VIB_TOY = {
   glasskiwi: { press: 'fidgetPress', rub: 'rub' },
   glassberry: { press: 'fidgetPress', rub: 'rub' },
   heartscratch: { press: 'fidgetPress', scratch: 'rub', done: 'reward' },
+  /* v1.8.4 — 섀도우 굽기 */
+  shadow: { press: 'fidgetPress', scratch: 'rub', done: 'reward' },
   fly: { flap: 'tap', score: 'clear', crash: 'fail' },
   epopit: { pop: 'popitPop', tick: 'fidgetTick', clear: 'reward' },
   jellycut: { slice: 'soapSlice', cup: 'reward' },
@@ -171,7 +176,7 @@ export const VIB_GUIDE = [
   { key: 'mic', label: 'ASMR 4종' },
   { key: 'up', label: '말랑 업 · 플라이' },
   { key: 'epopit', label: '전자 팝잇 · 젤리 썰기' },
-  { key: 'sandcarve', label: '새 장난감 15종' },
+  { key: 'sandcarve', label: '새 장난감 16종' },
   { key: 'result', label: '성공·실패·보상' },
 ];
 

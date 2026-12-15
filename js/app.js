@@ -42,6 +42,7 @@ import { CatKeys } from './toys/catkeys.js';
 import { GlassKiwi } from './toys/glasskiwi.js';
 import { GlassBerry } from './toys/glassberry.js';
 import { HeartScratch } from './toys/heartscratch.js';
+import { ShadowBake } from './toys/shadow.js';
 import { designThumb, clearThumbCache } from './toys/thumbs.js';
 import { artPath, preloadSprites, spriteStats } from './toys/art.js';
 import { VIB, VIB_GUIDE, patternFor, makeHaptic, vibrate, normalizePattern, PULSE_MAX, PATTERN_MAX } from './haptics.js';
@@ -125,6 +126,8 @@ const ACTION_WORDS = {
   glasskiwi: { press: ['딸깍'], rub: ['반짝'] },
   glassberry: { press: ['딸깍'], rub: ['반짝'] },
   heartscratch: { press: ['긁'], scratch: ['사각', '사각사각'], done: ['다 긁었다'] },
+  /* v1.8.4 — 섀도우 굽기 */
+  shadow: { press: ['꾹', '뽀득'], scratch: ['사각', '보들'], done: ['다 걷어냈다'] },
 };
 
 /* 콤보는 이산 행동에서만 +1 — 늘리기·끌기의 move 샘플로는 오르지 않는다 */
@@ -924,6 +927,11 @@ const GAME_META = {
     name: '핑크하트 스크래치', tag: '분홍 코팅을 긁으면 하트가 드러나요',
     hint: '손가락으로 코팅을 사각사각 긁어 보세요', unit: '%', label: '기록', best: 'none', plain: false,
   },
+  /* ── v1.8.4 새 장난감 16번째 ── */
+  shadow: {
+    name: '섀도우 굽기', tag: '눌러도 긁어도 보드라운 아이섀도 팔레트',
+    hint: '톡 누르면 가루가 눌리고, 끌면 긁혀 나와요 · 아래에서 손가락·브러시', unit: '%', label: '걷어낸 양', best: 'none', plain: false,
+  },
   /* 기존 장난감을 도파민존 무대에서 그대로 쓰는 칸 */
   jelly: {
     name: '팔딱 젤리', tag: '탭하면 탱글탱글',
@@ -1347,12 +1355,13 @@ function startShooting() {
   return gameToy;
 }
 
-/* ── v1.8.0·v1.8.1 새 장난감 15종 — 같은 무대(캔버스·루프)에서 각자 update/draw/pointer ── */
+/* ── v1.8.0·v1.8.1·v1.8.4 새 장난감 16종 — 같은 무대(캔버스·루프)에서 각자 update/draw/pointer ── */
 const EXTRA_CLASSES = {
   sandcarve: SandCarve, foil: Foil, glasswipe: GlassWipe, glassbreak: GlassBreak,
   spinner: Spinner, gears: Gears, treespring: TreeSpring, piping: Piping,
   beads8: Beads8, beadszig: BeadsZig, waterkeys: WaterKeys, catkeys: CatKeys,
   glasskiwi: GlassKiwi, glassberry: GlassBerry, heartscratch: HeartScratch,
+  shadow: ShadowBake,
 };
 
 function startExtra(kind) {
@@ -1473,7 +1482,7 @@ function paintHub() {
     </button>`);
 }
 
-/** v1.8.1 — 새 장난감 15종 줄을 그린다 (아이콘 로드 실패 시 CSS 원이 대신) */
+/** v1.8.1 — 새 장난감 줄(16종, v1.8.4)을 그린다 (아이콘 로드 실패 시 CSS 원이 대신) */
 function paintExtras() {
   const host = document.getElementById('extra-list');
   if (!host) return;
@@ -2978,7 +2987,7 @@ function boot() {
   });
   window.__ASMR = {
     ready: true,
-    version: '1.8.3',
+    version: '1.8.4',
     // 아트 시안 런타임 전환 — ?art=A|B|C 또는 __ASMR.artVariant('B')
     artVariant: (v) => {
       const now = v === undefined || v === null ? ART.get() : ART.set(v);
