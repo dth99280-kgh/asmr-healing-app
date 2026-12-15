@@ -1,6 +1,6 @@
 /* sw.js — 오프라인 앱 셸 캐싱 */
 
-const VERSION = 'v1.7.2';
+const VERSION = 'v1.8.0';
 const CACHE = `monggeulkkuk-${VERSION}`;
 
 const ASSETS = [
@@ -40,6 +40,15 @@ const ASSETS = [
   './js/toys/thumbs.js',
   './js/toys/choco.js',
   './js/dopa.js',
+  './js/extra.js',
+  './js/toys/sandcarve.js',
+  './js/toys/foil.js',
+  './js/toys/glasswipe.js',
+  './js/toys/glassbreak.js',
+  './js/toys/spinner.js',
+  './js/toys/gears.js',
+  './js/toys/treespring.js',
+  './js/toys/piping.js',
   './js/toys/loop.js',
   './js/toys/asmr.js',
   './js/toys/up.js',
@@ -63,6 +72,14 @@ const ASSETS = [
   './assets/art/dopa/jellycut.webp',
   './assets/art/dopa/popit.webp',
   './assets/art/dopa/epopit.webp',
+  './assets/art/extra/sandcarve.webp',
+  './assets/art/extra/foil.webp',
+  './assets/art/extra/glasswipe.webp',
+  './assets/art/extra/glassbreak.webp',
+  './assets/art/extra/spinner.webp',
+  './assets/art/extra/gears.webp',
+  './assets/art/extra/treespring.webp',
+  './assets/art/extra/piping.webp',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

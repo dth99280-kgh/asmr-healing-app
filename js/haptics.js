@@ -127,6 +127,15 @@ export const VIB_TOY = {
   },
   /* v1.7.0 — 도파민존 신규 */
   up: { land: 'step', step: 'step', fall: 'fail' },
+  /* v1.8.0 — 새 장난감 8종 */
+  sandcarve: { carve: 'sandCarve', release: 'soft' },
+  foil: { press: 'fidgetPress' },
+  glasswipe: { wipe: 'drag', release: 'soft' },
+  glassbreak: { crack: 'waxCrack', burst: 'waxBurst' },
+  spinner: { spin: 'fidgetSpin', tick: 'fidgetTick', press: 'fidgetPress' },
+  gears: { gear: 'fidgetGear', spin: 'fidgetSpin', press: 'fidgetPress' },
+  treespring: { press: 'fidgetPress', boing: 'fidgetBoing' },
+  piping: { squeeze: 'drag', press: 'press', release: 'release' },
   fly: { flap: 'tap', score: 'clear', crash: 'fail' },
   epopit: { pop: 'popitPop', tick: 'fidgetTick', clear: 'reward' },
   jellycut: { slice: 'soapSlice', cup: 'reward' },
@@ -154,6 +163,7 @@ export const VIB_GUIDE = [
   { key: 'mic', label: 'ASMR 4종' },
   { key: 'up', label: '말랑 업 · 플라이' },
   { key: 'epopit', label: '전자 팝잇 · 젤리 썰기' },
+  { key: 'sandcarve', label: '새 장난감 8종' },
   { key: 'result', label: '성공·실패·보상' },
 ];
 

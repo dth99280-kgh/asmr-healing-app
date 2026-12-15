@@ -2078,6 +2078,40 @@ export class AudioEngine {
     n.connect(hp); hp.connect(ng); ng.connect(this.bus);
   }
 
+  /* ── v1.8.0 새 장난감 — 짤주머니 크림 ──────────────── */
+  /** 크림이 짜지는 소리 — 낮게 부풀어 오르는 숨결 + 쫀득한 저음 */
+  creamSquirt(power = 1) {
+    const ctx = this._ready(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const P = Math.max(0.3, Math.min(1.4, Number(power) || 1));
+    const dur = 0.20;
+    // 숨이 새는 듯한 공기 소리
+    const n = this._noiseSrc(t, dur + 0.04);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(320 + 260 * P, t);
+    bp.frequency.linearRampToValueAtTime(560 + 320 * P, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.055 * P, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(g);
+    this._pan(g, (Math.random() - 0.5) * 0.5).connect(this.bus);
+
+    // 쫀득한 크림 덩어리 — 아주 낮은 사인
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(150 + 40 * P, t);
+    o.frequency.exponentialRampToValueAtTime(96, t + dur);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.05 * P, t + 0.025);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.9);
+    o.connect(og); og.connect(this.bus); og.connect(this.revSend);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
   /** 이미 켜진 버블 — 아주 작은 틱 */
   epopTick(power = 1) {
     const ctx = this._ready(); if (!ctx) return;
